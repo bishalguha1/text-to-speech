@@ -95,6 +95,8 @@
       <div class="seg" id="engines">
         <button data-e="edge" class="on">Free Microsoft voices
           <small>no key, no word limit, natural Bangla</small></button>
+        <button data-e="gemini">Google Gemini (free tier)
+          <small>real emotion &amp; acting · about 10 requests a day free</small></button>
         <button data-e="speech">My own API key
           <small>any OpenAI-compatible /v1/audio/speech</small></button>
       </div>
@@ -106,7 +108,7 @@
         <option value="en">English only</option>
       </select>
 
-      <div id="edgeOpts">
+      <div id="toneBox">
         <label>Tone</label>
         <select id="tone">
           <option value="normal">Normal</option>
@@ -116,10 +118,21 @@
           <option value="news">News - clear, slightly brisk</option>
         </select>
         <div class="msg" id="toneInfo" style="font-size:12px;margin-top:4px"></div>
+      </div>
+
+      <div id="edgeOpts">
         <label>Bengali voice</label>
         <select id="voiceBn"></select>
         <label>English voice</label>
         <select id="voiceEn"></select>
+      </div>
+
+      <div id="gemOpts" class="hide">
+        <label>Gemini voice</label>
+        <select id="gemVoice"></select>
+        <label>Extra style (optional)</label>
+        <input type="text" id="gemStyle" placeholder="e.g. whispering, sad, excited, like a storyteller">
+        <div class="msg" id="gemInfo" style="font-size:12px;margin-top:6px"></div>
       </div>
 
       <div id="keyOpts" class="hide">
@@ -160,6 +173,13 @@
   <label>Voice server <span style="text-transform:none;font-weight:400">(leave empty on the Vercel site)</span></label>
   <input type="text" id="setServer" placeholder="https://your-project.vercel.app">
 
+  <h4 style="margin:20px 0 0">Google Gemini (optional)</h4>
+  <label>Gemini API key <span style="text-transform:none;font-weight:400">- free from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></span></label>
+  <input type="password" id="setGemKey" placeholder="AIza…" autocomplete="off">
+  <label>Gemini speech model <span style="text-transform:none;font-weight:400">(Save &amp; test fills this in)</span></label>
+  <input type="text" id="setGemModel" list="gemModelList">
+  <datalist id="gemModelList"></datalist>
+
   <h4 style="margin:20px 0 0">My own API key (optional)</h4>
   <label>API key</label>
   <input type="password" id="setKey" placeholder="sk-… / thk_…" autocomplete="off">
@@ -182,7 +202,26 @@
 <script>
 /* ---------------- settings ---------------- */
 const $ = id => document.getElementById(id);
-const DEF = {base: "https://api.openai.com/v1", tts: "gpt-4o-mini-tts"};
+const DEF = {base: "https://api.openai.com/v1", tts: "gpt-4o-mini-tts", gem: "gemini-3.1-flash-tts-preview"};
+const GEM_API = "https://generativelanguage.googleapis.com/v1beta";
+const GEM_MAX = 2500;               // characters per Gemini request (fewer, bigger requests = less free quota used)
+const GEM_VOICES = [
+  ["Kore","Kore - firm, female"],["Aoede","Aoede - breezy, female"],["Leda","Leda - youthful, female"],
+  ["Achernar","Achernar - soft, female"],["Vindemiatrix","Vindemiatrix - gentle, female"],["Sulafat","Sulafat - warm, female"],
+  ["Despina","Despina - smooth, female"],["Autonoe","Autonoe - bright, female"],["Laomedeia","Laomedeia - upbeat, female"],
+  ["Charon","Charon - informative, male"],["Orus","Orus - firm, male"],["Puck","Puck - upbeat, male"],
+  ["Fenrir","Fenrir - excitable, male"],["Iapetus","Iapetus - clear, male"],["Algieba","Algieba - smooth, male"],
+  ["Gacrux","Gacrux - mature, male"],["Sadaltager","Sadaltager - knowledgeable, male"],["Achird","Achird - friendly, male"],
+  ["Enceladus","Enceladus - breathy, male"],["Algenib","Algenib - gravelly, male"],["Zephyr","Zephyr - bright"],
+  ["Umbriel","Umbriel - easy-going"],["Schedar","Schedar - even"],["Rasalgethi","Rasalgethi - informative"]
+];
+const GEM_TONE = {
+  normal: "in a natural, clear narrator voice",
+  soft:   "softly and calmly, warm and gentle, unhurried",
+  ad:     "like an upbeat, energetic advertisement, bright and persuasive",
+  drama:  "dramatically, slowly and with deep emotion, using pauses for effect",
+  news:   "like a clear, confident news presenter",
+};
 const OPENAI_VOICES = ["alloy","ash","ballad","coral","echo","fable","nova","onyx","sage","shimmer","verse","marin","cedar"];
 const EDGE_VOICES = {
   bn: [["bn-BD-NabanitaNeural","Nabanita - Bangladesh, female"],["bn-BD-PradeepNeural","Pradeep - Bangladesh, male"],
@@ -207,7 +246,8 @@ const LS = {
 };
 const cfg = () => ({
   key: LS.get("key"), base: (LS.get("base") || DEF.base).replace(/\/+$/, ""), tts: LS.get("ttsModel") || DEF.tts,
-  pw: LS.get("pw"), server: (LS.get("server") || "").replace(/\/+$/, "")
+  pw: LS.get("pw"), server: (LS.get("server") || "").replace(/\/+$/, ""),
+  gemKey: LS.get("gemKey"), gemModel: LS.get("gemModel") || DEF.gem
 });
 let engine = LS.get("engine2", "edge"), cancelled = false;
 
@@ -316,6 +356,77 @@ async function synthKey(chunk, o){
   return new Uint8Array(await r.arrayBuffer());
 }
 
+// Google Gemini speech, called straight from the browser with your own free AI Studio key
+async function synthGemini(chunk, o){
+  const c = cfg();
+  if (!c.gemKey) throw new ApiError("Add your Gemini API key in Settings (free from aistudio.google.com/apikey).", true);
+  const lang = chunk.lang === "bn" ? "Bengali (Bangla)" : "English";
+  let how = GEM_TONE[o.tone] || GEM_TONE.normal;
+  if (o.gemStyle) how += ", " + o.gemStyle;
+  if (o.speed < 0.95) how += ", at a slower pace"; else if (o.speed > 1.05) how += ", at a faster pace";
+  const prompt = `Read the following ${lang} text aloud exactly as written, word for word, ${how}. ` +
+                 `Do not add, skip, translate or comment on anything.\n\n${chunk.text}`;
+  let r;
+  try {
+    r = await fetch(`${GEM_API}/models/${encodeURIComponent(c.gemModel)}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": c.gemKey },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: o.gemVoice } } } } }) });
+  } catch (e) { throw new ApiError("Could not reach Google (network problem).", false); }
+  if (!r.ok) {
+    const raw = await r.text(); let msg = raw, wait = 0;
+    try {
+      const j = JSON.parse(raw); msg = j.error?.message || raw;
+      const info = (j.error?.details || []).find(d => (d["@type"] || "").includes("RetryInfo"));
+      if (info?.retryDelay) wait = parseFloat(info.retryDelay) || 0;
+    } catch(e) {}
+    if (r.status === 429) {
+      if (/per ?day|PerDay|daily/i.test(msg))
+        throw new ApiError("Gemini's free daily limit is used up. It resets at midnight US Pacific time (around 1-2 PM in Bangladesh). Use the free Microsoft voices meanwhile.", true);
+      const err = new ApiError("Gemini per-minute limit - waiting…", false); err.wait = Math.min(Math.max(wait, 20), 65); throw err;
+    }
+    throw new ApiError(`Gemini HTTP ${r.status}: ${String(msg).slice(0, 300)}`, [400, 401, 403, 404].includes(r.status));
+  }
+  const j = await r.json();
+  const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData?.data);
+  if (!part) throw new ApiError("Gemini returned no audio for part of the text" +
+                                (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : "") + ".", false);
+  const bin = atob(part.inlineData.data), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const rate = parseInt((part.inlineData.mimeType || "").match(/rate=(\d+)/)?.[1] || "24000", 10);
+  return { pcm: new Int16Array(bytes.buffer, 0, bytes.length >> 1), rate };
+}
+
+// Gemini returns raw PCM: join the parts, then encode one MP3 (falls back to WAV if the encoder can't load)
+let lamePromise = null;
+function loadLame(){
+  if (window.lamejs) return Promise.resolve(true);
+  lamePromise = lamePromise || new Promise(res => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js";
+    sc.onload = () => res(!!window.lamejs); sc.onerror = () => res(false);
+    document.head.appendChild(sc);
+  });
+  return lamePromise;
+}
+async function pcmToFile(pcmParts, rate){
+  const total = pcmParts.reduce((n, p) => n + p.length, 0);
+  const all = new Int16Array(total); let off = 0;
+  for (const p of pcmParts) { all.set(p, off); off += p.length; }
+  if (await loadLame()) {
+    const enc = new lamejs.Mp3Encoder(1, rate, 96), out = [];
+    for (let i = 0; i < all.length; i += 1152) { const b = enc.encodeBuffer(all.subarray(i, i + 1152)); if (b.length) out.push(b); }
+    const end = enc.flush(); if (end.length) out.push(end);
+    return { blob: new Blob(out, { type: "audio/mpeg" }), ext: "mp3" };
+  }
+  const header = new DataView(new ArrayBuffer(44)), str = (o, t) => [...t].forEach((ch, i) => header.setUint8(o + i, ch.charCodeAt(0)));
+  str(0, "RIFF"); header.setUint32(4, 36 + all.length * 2, true); str(8, "WAVEfmt "); header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true); header.setUint16(22, 1, true); header.setUint32(24, rate, true); header.setUint32(28, rate * 2, true);
+  header.setUint16(32, 2, true); header.setUint16(34, 16, true); str(36, "data"); header.setUint32(40, all.length * 2, true);
+  return { blob: new Blob([header, all], { type: "audio/wav" }), ext: "wav" };
+}
+
 function stripId3(b){
   if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33 && b.length > 10) {
     const size = (b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9];
@@ -330,12 +441,12 @@ async function generate(){
   if (!text) { showMsg("Paste some text first.", true); return; }
   const o = { model: $("model").value.trim() || cfg().tts, voice: $("voice").value, style: $("style").value.trim(),
               voiceBn: $("voiceBn").value, voiceEn: $("voiceEn").value, speed: parseFloat($("speed").value),
-              tone: $("tone").value };
-  LS.set("voice", o.voice); LS.set("tone", o.tone); LS.set("style", o.style); LS.set("vbn", o.voiceBn); LS.set("ven", o.voiceEn);
+              tone: $("tone").value, gemVoice: $("gemVoice").value, gemStyle: $("gemStyle").value.trim() };
+  LS.set("voice", o.voice); LS.set("tone", o.tone); LS.set("gemVoice", o.gemVoice); LS.set("gemStyle", o.gemStyle); LS.set("style", o.style); LS.set("vbn", o.voiceBn); LS.set("ven", o.voiceEn);
   if (engine === "speech") LS.set("model", o.model);
 
-  const max = engine === "edge" ? 1800 : 3800;
-  const synth = engine === "edge" ? synthEdge : synthKey;
+  const max = engine === "edge" ? 1800 : engine === "gemini" ? GEM_MAX : 3800;
+  const synth = engine === "edge" ? synthEdge : engine === "gemini" ? synthGemini : synthKey;
   const chunks = splitText(text, max, $("lang").value);
   const parts = new Array(chunks.length);
   let done = 0, next = 0, fatal = null;
@@ -351,6 +462,10 @@ async function generate(){
         if (cancelled || fatal) return;
         try { parts[i] = await synth(chunks[i], o); break; }
         catch (e) {
+          if (e.wait && attempt < 6) {                       // Gemini per-minute limit: wait and try again
+            for (let s = Math.ceil(e.wait); s > 0 && !cancelled; s--) { showMsg(`Gemini free tier: waiting ${s}s for the per-minute limit…`); await new Promise(r => setTimeout(r, 1000)); }
+            continue;
+          }
           if (e.fatal || attempt >= 3) { fatal = chunks.length > 1 ? `Part ${i + 1} of ${chunks.length} failed: ${e.message}` : e.message; return; }
           await new Promise(r => setTimeout(r, [2000, 5000, 12000][attempt]));
         }
@@ -358,16 +473,18 @@ async function generate(){
       done++; setBar(done / chunks.length * 100); showMsg(`Part ${done} of ${chunks.length} ready…`);
     }
   }
-  await Promise.all([0, 1, 2, 3].map(worker));
+  await Promise.all((engine === "gemini" ? [0] : [0, 1, 2, 3]).map(worker));
   $("go").disabled = false; $("cancel").classList.add("hide");
   if (fatal) { showMsg(fatal, true); return; }
   if (cancelled) { showMsg("Cancelled."); setBar(0); return; }
 
-  const blob = new Blob(parts.map((p, i) => i ? stripId3(p) : p), { type: "audio/mpeg" });
+  let blob, ext = "mp3";
+  if (engine === "gemini") { showMsg("Encoding MP3…"); ({ blob, ext } = await pcmToFile(parts.map(p => p.pcm), parts[0].rate)); }
+  else blob = new Blob(parts.map((p, i) => i ? stripId3(p) : p), { type: "audio/mpeg" });
   const url = URL.createObjectURL(blob);
-  const name = "tts_" + new Date().toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-") + ".mp3";
+  const name = "tts_" + new Date().toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-") + "." + ext;
   showMsg(`Done in ${((Date.now() - t0) / 1000).toFixed(1)}s.`);
-  play(url, name, `${chunks.length} part(s) joined · ${(blob.size / 1048576).toFixed(1)} MB`);
+  play(url, name, `${chunks.length} part(s) joined · ${(blob.size / 1048576).toFixed(1)} MB` + (ext === "wav" ? " · WAV" : ""));
   addHistory(url, name, text);
 }
 
@@ -375,6 +492,7 @@ async function generate(){
 function play(url, name, info){
   $("player").src = url; $("dl").href = url; $("dl").download = name;
   $("resultInfo").textContent = info || name;
+  $("dl").textContent = "Download " + (name.endsWith(".wav") ? "WAV" : "MP3");
   $("result").classList.remove("hide"); $("player").play().catch(() => {});
 }
 function addHistory(url, name, text){
@@ -393,6 +511,15 @@ function updateStats(){
   $("sLang").textContent = !bn && !la ? "-" : bn && la ? "Bangla + English" : bn ? "Bangla" : "English";
   $("sMin").textContent = Math.round(words / 130 / parseFloat($("speed").value) * 10) / 10;
   LS.set("text", t);
+  updateGemInfo();
+}
+function updateGemInfo(){
+  if (engine !== "gemini") return;
+  const t = cleanText($("text").value);
+  const n = t ? splitText(t, GEM_MAX, $("lang").value).length : 0;
+  $("gemInfo").textContent = (n ? `This text needs ${n} Gemini request${n > 1 ? "s" : ""}. ` : "") +
+    "The free tier allows only about 10 a day (3 a minute) - use it for short special pieces.";
+  $("gemInfo").classList.toggle("err", n > 10);
 }
 function clearText(){ $("text").value = ""; updateStats(); }
 function setBar(p){ $("barFill").style.width = p + "%"; }
@@ -401,14 +528,18 @@ function setEngine(e){
   engine = e; LS.set("engine2", e);
   document.querySelectorAll("#engines button").forEach(b => b.classList.toggle("on", b.dataset.e === e));
   $("edgeOpts").classList.toggle("hide", e !== "edge");
-  $("keyOpts").classList.toggle("hide", e === "edge");
-  refreshPill();
+  $("gemOpts").classList.toggle("hide", e !== "gemini");
+  $("keyOpts").classList.toggle("hide", e !== "speech");
+  $("toneBox").classList.toggle("hide", e === "speech");
+  refreshPill(); updateGemInfo();
 }
 function refreshPill(){
   const p = $("keyPill");
   if (engine === "edge") { p.textContent = "Free voices - no key needed"; p.classList.add("ok"); return; }
-  const has = !!cfg().key;
-  p.textContent = has ? "API key saved in this browser" : "No API key yet"; p.classList.toggle("ok", has);
+  const has = engine === "gemini" ? !!cfg().gemKey : !!cfg().key;
+  p.textContent = has ? (engine === "gemini" ? "Gemini key saved in this browser" : "API key saved in this browser")
+                      : (engine === "gemini" ? "No Gemini key yet - see Settings" : "No API key yet");
+  p.classList.toggle("ok", has);
 }
 function fillSelect(sel, items, saved){
   sel.innerHTML = items.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
@@ -418,17 +549,19 @@ function openSettings(){
   const c = cfg();
   $("setPw").value = c.pw; $("setServer").value = c.server;
   $("setKey").value = c.key; $("setBase").value = c.base; $("setTts").value = c.tts;
+  $("setGemKey").value = c.gemKey; $("setGemModel").value = c.gemModel;
   $("testOut").classList.add("hide"); $("settings").showModal();
 }
 function saveSettings(close){
   LS.set("pw", $("setPw").value); LS.set("server", $("setServer").value.trim());
   LS.set("key", $("setKey").value.trim()); LS.set("base", $("setBase").value.trim() || DEF.base);
   LS.set("ttsModel", $("setTts").value.trim() || DEF.tts);
+  LS.set("gemKey", $("setGemKey").value.trim()); LS.set("gemModel", $("setGemModel").value.trim() || DEF.gem);
   if (!LS.get("model")) $("model").value = cfg().tts;
   refreshPill();
   if (close) $("settings").close();
 }
-function forgetKey(){ LS.del("key"); $("setKey").value = ""; refreshPill(); }
+function forgetKey(){ LS.del("key"); LS.del("gemKey"); $("setKey").value = ""; $("setGemKey").value = ""; refreshPill(); }
 
 async function testAll(){
   saveSettings(false);
@@ -440,6 +573,23 @@ async function testAll(){
     lines.push(`✔ Free Microsoft voices work (${(b.length / 1024).toFixed(0)} KB test clip - playing it now).`);
     play(URL.createObjectURL(new Blob([b], {type: "audio/mpeg"})), "test.mp3", "Test clip");
   } catch (e) { lines.push("✘ Free Microsoft voices: " + e.message); }
+  if (engine === "gemini" && !cfg().gemKey) lines.push("• No Gemini key added yet.");
+  if (cfg().gemKey) {
+    try {
+      const r = await fetch(`${GEM_API}/models?pageSize=200`, { headers: { "x-goog-api-key": cfg().gemKey } });
+      if (!r.ok) throw new ApiError(await readError(r), true);
+      const ids = ((await r.json()).models || []).map(m => m.name.replace("models/", "")).filter(m => /tts/i.test(m)).sort().reverse();
+      $("gemModelList").innerHTML = ids.map(m => `<option value="${m}">`).join("");
+      lines.push("✔ Gemini key works. Speech models on your key: " + (ids.join(", ") || "none found"));
+      const pick = ids.find(m => /flash/i.test(m)) || ids[0];
+      const userChose = LS.get("gemModel") && LS.get("gemModel") !== DEF.gem && ids.includes(LS.get("gemModel"));
+      if (pick && !userChose && pick !== cfg().gemModel) {
+        LS.set("gemModel", pick); $("setGemModel").value = pick;
+        lines.push(`  → switched the Gemini model to "${pick}".`);
+      }
+      lines.push("  (Not making a Gemini test clip, to save your free daily requests.)");
+    } catch (e) { lines.push("✘ Gemini key: " + e.message); }
+  }
   if (cfg().key) {
     try { await synthKey(sample, { model: cfg().tts, voice: "nova", style: "", speed: 1 });
           lines.push(`✔ Your API key works with "${cfg().tts}".`); }
@@ -451,6 +601,9 @@ async function testAll(){
 /* ---------------- init ---------------- */
 fillSelect($("voiceBn"), EDGE_VOICES.bn, LS.get("vbn"));
 fillSelect($("voiceEn"), EDGE_VOICES.en, LS.get("ven"));
+fillSelect($("gemVoice"), GEM_VOICES, LS.get("gemVoice", "Kore"));
+$("gemStyle").value = LS.get("gemStyle");
+$("lang").addEventListener("change", updateGemInfo);
 fillSelect($("voice"), OPENAI_VOICES.map(v => [v, v]), LS.get("voice", "nova"));
 $("model").value = LS.get("model") || cfg().tts;
 $("style").value = LS.get("style"); $("text").value = LS.get("text");

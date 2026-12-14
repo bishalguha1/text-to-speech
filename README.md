@@ -36,6 +36,14 @@ you download it.
 English - Ryan, Sonia (UK), Guy, Aria, Jenny, Andrew (US), Prabhat, Neerja (India).
 **Language = Auto** switches voice sentence by sentence for mixed text.
 
+**Tone presets:** Normal, Soft / calm, Advertisement, Drama / serious, News (speed, pitch and volume for the free voices).
+
+**Google Gemini (optional, free tier):** real emotion and acting (e.g. "whispering", "excited", "sad").
+Get a free key at https://aistudio.google.com/apikey and paste it in Settings → Gemini API key (saved only in
+your browser). Gemini is called straight from the browser; Save & test picks the newest Gemini speech model
+on your key. The free tier is small (about 10 requests a day, 3 a minute - each ~2,500 characters is one
+request), so the page shows how many requests a text needs and waits automatically for the per-minute limit.
+
 **My own API key (optional):** any OpenAI-compatible `/v1/audio/speech` API (e.g. OpenAI).
 Key, base URL and model go in Settings, saved only in your browser.
 
