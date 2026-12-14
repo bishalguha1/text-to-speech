@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text to Speech - Bangla & English</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f1ea; --card:#fffdf8; --ink:#1f1d1a; --muted:#6f6a61; --line:#e3ddd0;
+    --accent:#1f5f4a; --accent-2:#2c7a60; --warn:#b4432f; --soft:#eef4f0;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.55 "Inter","Hind Siliguri",system-ui,sans-serif}
+  header{padding:22px 28px 6px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:22px;margin:0;letter-spacing:-.01em}
+  header .sub{color:var(--muted);font-size:14px}
+  .spacer{flex:1}
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:14px 28px 40px}
+  @media(max-width:960px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  textarea{width:100%;min-height:52vh;resize:vertical;border:1px solid var(--line);border-radius:10px;
+           padding:14px 16px;font:17px/1.7 "Hind Siliguri","Inter",sans-serif;background:#fff;color:var(--ink)}
+  textarea:focus,input:focus,select:focus{outline:2px solid #9cc7b6;outline-offset:1px}
+  .stats{display:flex;gap:18px;color:var(--muted);font-size:13px;margin-top:8px;flex-wrap:wrap}
+  .stats b{color:var(--ink);font-weight:600}
+  label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:14px 0 6px;
+        text-transform:uppercase;letter-spacing:.04em}
+  select,input[type=text],input[type=password]{width:100%;padding:9px 10px;border:1px solid var(--line);
+        border-radius:9px;background:#fff;font:inherit;color:var(--ink)}
+  .seg{display:flex;flex-direction:column;gap:6px}
+  .seg button{text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 12px;
+        font:inherit;cursor:pointer;color:var(--ink)}
+  .seg button small{display:block;color:var(--muted);font-size:12px}
+  .seg button.on{border-color:var(--accent);background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:10px;
+       padding:12px 16px;font:600 15px "Inter",sans-serif;cursor:pointer;background:var(--accent);color:#fff;width:100%}
+  .btn:hover{background:var(--accent-2)}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  .btn.small{padding:7px 12px;font-size:13px;width:auto}
+  .bar{height:8px;background:#e8e3d7;border-radius:99px;overflow:hidden;margin:12px 0 6px}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+  .msg{font-size:13.5px;color:var(--muted);min-height:20px}
+  .msg.err{color:var(--warn)}
+  audio{width:100%;margin-top:10px}
+  .hist{list-style:none;margin:0;padding:0;max-height:330px;overflow:auto}
+  .hist li{border-top:1px solid var(--line);padding:9px 0;font-size:13px}
+  .hist li:first-child{border-top:0}
+  .hist .p{font-family:"Hind Siliguri",sans-serif;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;
+           -webkit-box-orient:vertical;overflow:hidden}
+  .hist a{color:var(--accent);text-decoration:none;margin-right:10px;font-weight:600}
+  .hide{display:none!important}
+  .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:#e8e3d7;color:var(--muted)}
+  .pill.ok{background:#dcefe6;color:var(--accent)}
+  dialog{border:1px solid var(--line);border-radius:16px;padding:22px;width:min(560px,92vw);background:var(--card)}
+  dialog::backdrop{background:rgba(30,28,24,.35)}
+  pre{white-space:pre-wrap;background:#f6f3ec;border-radius:9px;padding:10px;font-size:12.5px;max-height:240px;overflow:auto}
+  .range{display:flex;align-items:center;gap:10px}
+  .range input{flex:1}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Text to Speech</h1>
+    <div class="sub">বাংলা ও English - paste any text, any length</div>
+  </div>
+  <div class="spacer"></div>
+  <span id="keyPill" class="pill">Token Harbor: no key</span>
+  <button class="btn ghost small" onclick="openSettings()">Settings</button>
+</header>
+
+<div class="wrap">
+  <main class="card">
+    <textarea id="text" placeholder="এখানে আপনার লেখা পেস্ট করুন… / Paste your Bengali or English text here…"></textarea>
+    <div class="stats">
+      <span><b id="sChars">0</b> characters</span>
+      <span><b id="sWords">0</b> words</span>
+      <span><b id="sLang">-</b></span>
+      <span>about <b id="sMin">0</b> min of audio</span>
+      <span class="spacer"></span>
+      <a href="#" onclick="clearText();return false" style="color:var(--muted)">Clear</a>
+    </div>
+
+    <div id="result" class="hide" style="margin-top:18px">
+      <audio id="player" controls></audio>
+      <div class="row" style="margin-top:8px">
+        <a id="dl" class="btn small" href="#" style="text-decoration:none">Download MP3</a>
+        <span class="msg" id="resultInfo" style="align-self:center"></span>
+      </div>
+    </div>
+  </main>
+
+  <aside>
+    <div class="card">
+      <label style="margin-top:0">Engine</label>
+      <div class="seg" id="engines">
+        <button data-e="tokenharbor_speech" class="on">Token Harbor - speech model
+          <small>/v1/audio/speech (e.g. gpt-4o-mini-tts)</small></button>
+        <button data-e="tokenharbor_chat">Token Harbor - audio chat model
+          <small>a chat model that answers in audio</small></button>
+        <button data-e="edge">Free Microsoft voices
+          <small>no key, strong Bangla voices</small></button>
+      </div>
+
+      <label>Language</label>
+      <select id="lang">
+        <option value="auto">Auto - switch per sentence (mixed text)</option>
+        <option value="bn">Bengali only</option>
+        <option value="en">English only</option>
+      </select>
+
+      <div id="thOpts">
+        <label>Model</label>
+        <input type="text" id="model" list="modelList" placeholder="model id">
+        <datalist id="modelList"></datalist>
+        <label>Voice</label>
+        <select id="voice"></select>
+        <label>Style (optional)</label>
+        <input type="text" id="style" placeholder="e.g. calm storyteller, warm, slow pauses">
+      </div>
+
+      <div id="edgeOpts" class="hide">
+        <label>Bengali voice</label>
+        <select id="voiceBn"></select>
+        <label>English voice</label>
+        <select id="voiceEn"></select>
+      </div>
+
+      <label>Speed</label>
+      <div class="range"><input type="range" id="speed" min="0.7" max="1.5" step="0.05" value="1">
+        <span id="speedVal">1.00x</span></div>
+
+      <div style="margin-top:18px">
+        <button class="btn" id="go" onclick="generate()">Convert to speech</button>
+        <button class="btn ghost hide" id="cancel" style="margin-top:8px" onclick="cancelJob()">Cancel</button>
+        <div class="bar"><i id="barFill"></i></div>
+        <div class="msg" id="msg"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <label style="margin-top:0">Recent files <span style="text-transform:none;font-weight:400">- saved in the outputs folder</span></label>
+      <ul class="hist" id="hist"></ul>
+    </div>
+  </aside>
+</div>
+
+<dialog id="settings">
+  <h3 style="margin-top:0">Token Harbor settings</h3>
+  <p class="msg" style="margin-top:-6px">Stored only in the <code>.env</code> file inside this folder on your computer.</p>
+  <label>API key</label>
+  <input type="password" id="setKey" placeholder="thk_…  (leave empty to keep the saved key)">
+  <label>Base URL</label>
+  <input type="text" id="setBase">
+  <div class="row">
+    <div><label>Speech model</label><input type="text" id="setTts"></div>
+    <div><label>Audio chat model</label><input type="text" id="setChat"></div>
+  </div>
+  <div class="row" style="margin-top:16px">
+    <button class="btn" onclick="saveSettings()">Save</button>
+    <button class="btn ghost" onclick="testKey()">Save &amp; test my key</button>
+  </div>
+  <pre id="testOut" class="hide"></pre>
+  <div style="text-align:right;margin-top:10px"><button class="btn ghost small" onclick="settings.close()">Close</button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+let CFG = null, engine = localStorage.getItem("tts_engine") || "tokenharbor_speech", jobId = null, timer = null;
+
+const BN = /[ঀ-৿]/g, LA = /[A-Za-z]/g;
+function updateStats(){
+  const t = $("text").value;
+  const words = (t.trim().match(/\S+/g) || []).length;
+  $("sChars").textContent = t.length.toLocaleString();
+  $("sWords").textContent = words.toLocaleString();
+  const bn = (t.match(BN)||[]).length, la = (t.match(LA)||[]).length;
+  $("sLang").textContent = !bn && !la ? "-" : bn && la ? "Bangla + English" : bn ? "Bangla" : "English";
+  $("sMin").textContent = Math.max(0, Math.round(words / 130 / parseFloat($("speed").value) * 10) / 10);
+  try{ localStorage.setItem("tts_text", t) }catch(e){}
+}
+function clearText(){ $("text").value = ""; updateStats(); }
+
+function fillSelect(sel, items, saved){
+  sel.innerHTML = items.map(([v,l]) => `<option value="${v}">${l}</option>`).join("");
+  if (saved && items.some(i => i[0] === saved)) sel.value = saved;
+}
+
+function setEngine(e){
+  engine = e; localStorage.setItem("tts_engine", e);
+  document.querySelectorAll("#engines button").forEach(b => b.classList.toggle("on", b.dataset.e === e));
+  $("thOpts").classList.toggle("hide", e === "edge");
+  $("edgeOpts").classList.toggle("hide", e !== "edge");
+  if (CFG && e !== "edge"){
+    const saved = localStorage.getItem("tts_model_" + e);
+    $("model").value = saved || (e === "tokenharbor_speech" ? CFG.tts_model : CFG.audio_chat_model);
+  }
+}
+document.querySelectorAll("#engines button").forEach(b => b.onclick = () => setEngine(b.dataset.e));
+
+async function loadConfig(){
+  CFG = await (await fetch("/api/config")).json();
+  fillSelect($("voiceBn"), CFG.edge_voices.bn, localStorage.getItem("tts_vbn"));
+  fillSelect($("voiceEn"), CFG.edge_voices.en, localStorage.getItem("tts_ven"));
+  fillSelect($("voice"), CFG.openai_voices.map(v => [v, v]), localStorage.getItem("tts_voice") || "nova");
+  const p = $("keyPill");
+  p.textContent = CFG.has_key ? "Token Harbor: key saved" : "Token Harbor: no key";
+  p.classList.toggle("ok", CFG.has_key);
+  setEngine(engine);
+}
+
+async function generate(){
+  const text = $("text").value;
+  if (!text.trim()) { showMsg("Paste some text first.", true); return; }
+  const body = {
+    text, engine, lang_mode: $("lang").value, speed: parseFloat($("speed").value),
+    model: $("model").value, voice: $("voice").value, style: $("style").value,
+    voice_bn: $("voiceBn").value, voice_en: $("voiceEn").value, strip_markdown: true
+  };
+  localStorage.setItem("tts_vbn", body.voice_bn); localStorage.setItem("tts_ven", body.voice_en);
+  localStorage.setItem("tts_voice", body.voice);
+  if (engine !== "edge") localStorage.setItem("tts_model_" + engine, body.model);
+
+  $("go").disabled = true; $("cancel").classList.remove("hide"); $("result").classList.add("hide");
+  setBar(0); showMsg("Starting…");
+  const r = await fetch("/api/jobs", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) { done(); showMsg(j.error || "Could not start.", true); return; }
+  jobId = j.id; poll();
+}
+
+async function poll(){
+  const j = await (await fetch("/api/jobs/" + jobId)).json();
+  if (j.total) { setBar(j.done / j.total * 100); showMsg(`Part ${j.done} of ${j.total} ready…`); }
+  if (j.status === "running") { timer = setTimeout(poll, 800); return; }
+  done();
+  if (j.status === "error") { showMsg(j.error, true); return; }
+  setBar(100);
+  showMsg(`Done in ${j.seconds}s.`);
+  $("player").src = j.file + "?t=" + Date.now();
+  $("dl").href = j.file + "?dl=1";
+  $("resultInfo").textContent = `${j.info.chunks} part(s) joined · saved as ${j.file.split("/").pop()}`;
+  $("result").classList.remove("hide");
+  $("player").play().catch(()=>{});
+  loadHistory();
+}
+async function cancelJob(){ if (jobId) await fetch(`/api/jobs/${jobId}/cancel`, {method:"POST"}); showMsg("Cancelling…"); }
+function done(){ $("go").disabled = false; $("cancel").classList.add("hide"); clearTimeout(timer); }
+function setBar(p){ $("barFill").style.width = p + "%"; }
+function showMsg(t, err){ $("msg").textContent = t; $("msg").classList.toggle("err", !!err); }
+
+async function loadHistory(){
+  const items = await (await fetch("/api/history")).json();
+  $("hist").innerHTML = items.length ? items.map(i => `<li><div class="p">${esc(i.preview || i.name)}</div>
+     <a href="#" onclick="playFile('${i.url}');return false">Play</a><a href="${i.url}?dl=1">Download</a>
+     <span style="color:var(--muted)">${i.kb} KB</span></li>`).join("") : `<li class="msg">Nothing yet.</li>`;
+}
+function playFile(u){ $("player").src = u; $("dl").href = u + "?dl=1"; $("resultInfo").textContent = u.split("/").pop();
+  $("result").classList.remove("hide"); $("player").play(); }
+function esc(s){ return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function openSettings(){
+  $("setKey").value = ""; $("setKey").placeholder = CFG.has_key ? `saved: ${CFG.key_masked} (leave empty to keep)` : "thk_…";
+  $("setBase").value = CFG.base_url; $("setTts").value = CFG.tts_model; $("setChat").value = CFG.audio_chat_model;
+  $("testOut").classList.add("hide"); $("settings").showModal();
+}
+async function saveSettings(close = true){
+  await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+    TOKENHARBOR_API_KEY: $("setKey").value, TOKENHARBOR_BASE_URL: $("setBase").value,
+    TH_TTS_MODEL: $("setTts").value, TH_AUDIO_CHAT_MODEL: $("setChat").value })});
+  ["tokenharbor_speech","tokenharbor_chat"].forEach(e => localStorage.removeItem("tts_model_" + e));
+  await loadConfig();
+  if (close) $("settings").close();
+}
+async function testKey(){
+  await saveSettings(false);
+  const o = $("testOut"); o.classList.remove("hide"); o.textContent = "Testing… (this calls Token Harbor twice)";
+  const j = await (await fetch("/api/test-tokenharbor", {method:"POST"})).json();
+  if (!j.ok) { o.textContent = j.message; return; }
+  const line = (n, t) => !t ? "" : t.ok ? `✔ ${n} works with "${t.model}"` : `✘ ${n} with "${t.model}": ${t.error}`;
+  o.textContent = [
+    line("Speech endpoint", j.speech_test), line("Audio chat model", j.chat_test), "",
+    "Audio-looking models on your key: " + (j.audio_models.join(", ") || "none found"), "",
+    `All ${j.models.length} models: ` + j.models.join(", ")
+  ].join("\n");
+  $("modelList").innerHTML = j.models.map(m => `<option value="${m}">`).join("");
+}
+
+$("text").addEventListener("input", updateStats);
+$("speed").addEventListener("input", () => { $("speedVal").textContent = parseFloat($("speed").value).toFixed(2) + "x"; updateStats(); });
+$("text").value = localStorage.getItem("tts_text") || "";
+loadConfig().then(updateStats); loadHistory();
+</script>
+</body>
+</html>

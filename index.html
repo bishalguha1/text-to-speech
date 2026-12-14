@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text to Speech - Bangla & English</title>
+<meta name="description" content="Paste Bengali or English text of any length and turn it into one MP3.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#f4f1ea;--card:#fffdf8;--ink:#1f1d1a;--muted:#6f6a61;--line:#e3ddd0;
+        --accent:#1f5f4a;--accent-2:#2c7a60;--warn:#b4432f;--soft:#eef4f0;--radius:14px}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Inter","Hind Siliguri",system-ui,sans-serif}
+  header{padding:22px 28px 6px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:22px;margin:0;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:14px}
+  .spacer{flex:1}
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:14px 28px 40px}
+  @media(max-width:960px){.wrap{grid-template-columns:1fr}header,.wrap{padding-left:16px;padding-right:16px}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  textarea{width:100%;min-height:52vh;resize:vertical;border:1px solid var(--line);border-radius:10px;
+           padding:14px 16px;font:17px/1.7 "Hind Siliguri","Inter",sans-serif;background:#fff;color:var(--ink)}
+  textarea:focus,input:focus,select:focus{outline:2px solid #9cc7b6;outline-offset:1px}
+  .stats{display:flex;gap:18px;color:var(--muted);font-size:13px;margin-top:8px;flex-wrap:wrap}
+  .stats b{color:var(--ink);font-weight:600}
+  label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+  select,input[type=text],input[type=password]{width:100%;padding:9px 10px;border:1px solid var(--line);
+        border-radius:9px;background:#fff;font:inherit;color:var(--ink)}
+  .seg{display:flex;flex-direction:column;gap:6px}
+  .seg button{text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 12px;font:inherit;cursor:pointer;color:var(--ink)}
+  .seg button small{display:block;color:var(--muted);font-size:12px}
+  .seg button.on{border-color:var(--accent);background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:10px;padding:12px 16px;
+       font:600 15px "Inter",sans-serif;cursor:pointer;background:var(--accent);color:#fff;width:100%;text-decoration:none}
+  .btn:hover{background:var(--accent-2)}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  .btn.small{padding:7px 12px;font-size:13px;width:auto}
+  .bar{height:8px;background:#e8e3d7;border-radius:99px;overflow:hidden;margin:12px 0 6px}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+  .msg{font-size:13.5px;color:var(--muted);min-height:20px;white-space:pre-wrap}
+  .msg.err{color:var(--warn)}
+  audio{width:100%;margin-top:10px}
+  .hist{list-style:none;margin:0;padding:0;max-height:330px;overflow:auto}
+  .hist li{border-top:1px solid var(--line);padding:9px 0;font-size:13px}
+  .hist li:first-child{border-top:0}
+  .hist .p{font-family:"Hind Siliguri",sans-serif;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .hist a{color:var(--accent);text-decoration:none;margin-right:10px;font-weight:600}
+  .hide{display:none!important}
+  .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:#f6dcd5;color:var(--warn)}
+  .pill.ok{background:#dcefe6;color:var(--accent)}
+  dialog{border:1px solid var(--line);border-radius:16px;padding:22px;width:min(560px,92vw);background:var(--card)}
+  dialog::backdrop{background:rgba(30,28,24,.35)}
+  pre{white-space:pre-wrap;background:#f6f3ec;border-radius:9px;padding:10px;font-size:12.5px;max-height:240px;overflow:auto}
+  .range{display:flex;align-items:center;gap:10px}.range input{flex:1}
+  code{background:#f0ece2;padding:1px 5px;border-radius:5px;font-size:12.5px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Text to Speech</h1>
+    <div class="sub">বাংলা ও English - paste any text, any length</div>
+  </div>
+  <div class="spacer"></div>
+  <span id="keyPill" class="pill">No API key yet</span>
+  <button class="btn ghost small" onclick="openSettings()">Settings</button>
+</header>
+
+<div class="wrap">
+  <main class="card">
+    <textarea id="text" placeholder="এখানে আপনার লেখা পেস্ট করুন… / Paste your Bengali or English text here…"></textarea>
+    <div class="stats">
+      <span><b id="sChars">0</b> characters</span>
+      <span><b id="sWords">0</b> words</span>
+      <span><b id="sLang">-</b></span>
+      <span>about <b id="sMin">0</b> min of audio</span>
+      <span class="spacer"></span>
+      <a href="#" onclick="clearText();return false" style="color:var(--muted)">Clear</a>
+    </div>
+    <div id="result" class="hide" style="margin-top:18px">
+      <audio id="player" controls></audio>
+      <div class="row" style="margin-top:8px;align-items:center">
+        <a id="dl" class="btn small" href="#">Download MP3</a>
+        <span class="msg" id="resultInfo"></span>
+      </div>
+    </div>
+  </main>
+
+  <aside>
+    <div class="card">
+      <label style="margin-top:0">Engine</label>
+      <div class="seg" id="engines">
+        <button data-e="speech" class="on">Speech model
+          <small>/v1/audio/speech (e.g. gpt-4o-mini-tts)</small></button>
+        <button data-e="chat">Audio chat model
+          <small>a chat model that answers in audio</small></button>
+      </div>
+
+      <label>Language</label>
+      <select id="lang">
+        <option value="auto">Auto - switch per sentence (mixed text)</option>
+        <option value="bn">Bengali only</option>
+        <option value="en">English only</option>
+      </select>
+
+      <label>Model</label>
+      <input type="text" id="model" list="modelList" placeholder="model id">
+      <datalist id="modelList"></datalist>
+
+      <label>Voice</label>
+      <select id="voice"></select>
+
+      <label>Style (optional)</label>
+      <input type="text" id="style" placeholder="e.g. calm storyteller, warm, clear pauses">
+
+      <label>Speed</label>
+      <div class="range"><input type="range" id="speed" min="0.7" max="1.5" step="0.05" value="1"><span id="speedVal">1.00x</span></div>
+
+      <div style="margin-top:18px">
+        <button class="btn" id="go" onclick="generate()">Convert to speech</button>
+        <button class="btn ghost hide" id="cancel" style="margin-top:8px" onclick="cancelled=true">Cancel</button>
+        <div class="bar"><i id="barFill"></i></div>
+        <div class="msg" id="msg"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <label style="margin-top:0">This session's files</label>
+      <ul class="hist" id="hist"><li class="msg">Nothing yet. Download the ones you want to keep.</li></ul>
+    </div>
+  </aside>
+</div>
+
+<dialog id="settings">
+  <h3 style="margin-top:0">API settings</h3>
+  <p class="msg" style="margin-top:-6px">Your key is saved only in <b>this browser</b> (localStorage). It is never put in the website's code or sent anywhere except the API below.</p>
+  <label>Token Harbor API key</label>
+  <input type="password" id="setKey" placeholder="thk_…" autocomplete="off">
+  <label>Base URL</label>
+  <input type="text" id="setBase">
+  <div class="row">
+    <div><label>Speech model</label><input type="text" id="setTts"></div>
+    <div><label>Audio chat model</label><input type="text" id="setChat"></div>
+  </div>
+  <div class="row" style="margin-top:16px">
+    <button class="btn" onclick="saveSettings(true)">Save</button>
+    <button class="btn ghost" onclick="testKey()">Save &amp; test my key</button>
+  </div>
+  <pre id="testOut" class="hide"></pre>
+  <div class="row" style="margin-top:10px">
+    <button class="btn ghost small" style="flex:0" onclick="forgetKey()">Remove key from this browser</button>
+    <span></span>
+    <button class="btn ghost small" style="flex:0" onclick="settings.close()">Close</button>
+  </div>
+</dialog>
+
+<script>
+/* ---------------- settings ---------------- */
+const $ = id => document.getElementById(id);
+const DEF = {base: "https://tokenharbor.ai/v1", tts: "gpt-4o-mini-tts", chat: "gpt-4o-audio-preview"};
+const VOICES = ["alloy","ash","ballad","coral","echo","fable","nova","onyx","sage","shimmer","verse","marin","cedar"];
+const LS = {
+  get: (k, d = "") => { try { return localStorage.getItem("tts_" + k) ?? d } catch(e) { return d } },
+  set: (k, v) => { try { localStorage.setItem("tts_" + k, v) } catch(e) {} },
+  del: k => { try { localStorage.removeItem("tts_" + k) } catch(e) {} },
+};
+const cfg = () => ({ key: LS.get("key"), base: (LS.get("base") || DEF.base).replace(/\/+$/, ""),
+                     tts: LS.get("ttsModel") || DEF.tts, chat: LS.get("chatModel") || DEF.chat });
+let engine = LS.get("engine", "speech"), cancelled = false;
+
+/* ---------------- text processing ---------------- */
+const BN_RE = /[ঀ-৿]/g, LA_RE = /[A-Za-z]/g;
+const LANG_INSTR = {
+  bn: "Read this aloud in natural, clear standard Bengali (Bangla) with correct Bengali pronunciation. Keep English names and words in English pronunciation.",
+  en: "Read this aloud in clear, natural English."
+};
+
+function cleanText(t){
+  t = t.replace(/\r\n?/g, "\n").replace(/[​⁠﻿­]/g, "");   // keep ZWJ/ZWNJ for Bengali
+  t = t.replace(/^\s{0,3}#{1,6}\s*/gm, "").replace(/^\s*>\s?/gm, "").replace(/^\s*[-*+]\s+/gm, "")
+       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|__|\*|`)/g, "");
+  return t.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+function detectLang(s){
+  const bn = (s.match(BN_RE) || []).length, la = (s.match(LA_RE) || []).length;
+  if (!bn && !la) return "";
+  return bn >= 0.25 * la ? "bn" : "en";          // English names inside Bengali lines are normal
+}
+function hardSplit(s, max){
+  const out = []; let cur = "";
+  for (const w of s.split(/\s+/)) {
+    if (!w) continue;
+    if (cur && cur.length + w.length + 1 > max) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w;
+    while (cur.length > max) { out.push(cur.slice(0, max)); cur = cur.slice(max); }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function splitText(text, max, mode){
+  const sents = [];
+  for (let raw of text.split(/(?<=[.!?।॥])\s+|\n+/)) {
+    raw = raw.trim(); if (!raw) continue;
+    const lang = (mode === "bn" || mode === "en") ? mode : detectLang(raw);
+    for (const p of (raw.length <= max ? [raw] : hardSplit(raw, max))) sents.push([p, lang]);
+  }
+  const firstReal = (sents.find(s => s[1]) || [, "bn"])[1];
+  let last = firstReal;
+  sents.forEach(s => { s[1] = s[1] || last; last = s[1]; });
+  const chunks = []; let cur = "", curLang = null;
+  for (const [s, lang] of sents) {
+    if (cur && (lang !== curLang || cur.length + s.length + 1 > max)) { chunks.push({text: cur, lang: curLang}); cur = ""; }
+    curLang = lang; cur = cur ? cur + " " + s : s;
+  }
+  if (cur) chunks.push({text: cur, lang: curLang});
+  return chunks;
+}
+
+/* ---------------- API calls ---------------- */
+class ApiError extends Error { constructor(msg, fatal){ super(msg); this.fatal = fatal; } }
+
+async function call(url, body){
+  const c = cfg();
+  let r;
+  try {
+    r = await fetch(url, { method: "POST", headers: { "Authorization": "Bearer " + c.key, "Content-Type": "application/json" },
+                           body: JSON.stringify(body) });
+  } catch (e) {
+    throw new ApiError("Could not reach the API from this web page. Either the network failed, or the API blocks " +
+                       "requests from websites (CORS). If it keeps happening, use the local app instead (see README).", false);
+  }
+  if (!r.ok) {
+    let m = await r.text();
+    try { const j = JSON.parse(m); m = (j.error && (j.error.message || JSON.stringify(j.error))) || m; } catch(e) {}
+    throw new ApiError(`HTTP ${r.status}: ${String(m).slice(0, 300)}`, [400, 401, 403, 404].includes(r.status));
+  }
+  return r;
+}
+
+async function synthSpeech(chunk, o){
+  const body = { model: o.model, input: chunk.text, voice: o.voice, response_format: "mp3" };
+  const instr = [LANG_INSTR[chunk.lang], o.style].filter(Boolean).join(" ");
+  if (instr && !/tts-1/.test(o.model)) body.instructions = instr;
+  if (Math.abs(o.speed - 1) > 0.01) body.speed = o.speed;
+  const r = await call(cfg().base + "/audio/speech", body);
+  const type = r.headers.get("content-type") || "";
+  if (type.includes("json") || type.includes("html")) throw new ApiError("The API did not return audio: " + (await r.text()).slice(0, 200), true);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.length < 200) throw new ApiError("The API returned an empty audio file.", false);
+  return buf;
+}
+
+async function synthChat(chunk, o){
+  let sys = "You are a text-to-speech reader. Read the user's text aloud exactly as written, word for word, in its own language. " +
+            "Do not translate, summarise, add, skip or comment on anything. " + LANG_INSTR[chunk.lang];
+  if (Math.abs(o.speed - 1) > 0.01) sys += ` Speak at about ${o.speed.toFixed(2)}x normal speed.`;
+  if (o.style) sys += " Style: " + o.style;
+  const r = await call(cfg().base + "/chat/completions", {
+    model: o.model, modalities: ["text", "audio"], audio: { voice: o.voice, format: "mp3" },
+    messages: [{ role: "system", content: sys }, { role: "user", content: chunk.text }] });
+  const j = await r.json();
+  const data = j?.choices?.[0]?.message?.audio?.data;
+  if (!data) throw new ApiError("This model replied without audio. Pick an audio-capable model, or use the Speech model engine.", true);
+  return Uint8Array.from(atob(data), c => c.charCodeAt(0));
+}
+
+function stripId3(b){
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33 && b.length > 10) {
+    const size = (b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9];
+    return b.subarray(10 + size);
+  }
+  return b;
+}
+
+/* ---------------- main job ---------------- */
+async function generate(){
+  const c = cfg();
+  if (!c.key) { openSettings(); showMsg("Add your API key first.", true); return; }
+  const text = cleanText($("text").value);
+  if (!text) { showMsg("Paste some text first.", true); return; }
+  const o = { model: $("model").value.trim(), voice: $("voice").value, style: $("style").value.trim(),
+              speed: parseFloat($("speed").value) };
+  if (!o.model) { showMsg("Enter a model id.", true); return; }
+  LS.set("voice", o.voice); LS.set("style", o.style); LS.set("model_" + engine, o.model);
+
+  const max = engine === "speech" ? 3800 : 3000;
+  const synth = engine === "speech" ? synthSpeech : synthChat;
+  const chunks = splitText(text, max, $("lang").value);
+  const parts = new Array(chunks.length);
+  let done = 0, next = 0, fatal = null;
+  cancelled = false;
+  $("go").disabled = true; $("cancel").classList.remove("hide"); setBar(0);
+  showMsg(`Sending ${chunks.length} part(s)…`);
+  const t0 = Date.now();
+
+  async function worker(){
+    while (!fatal && !cancelled && next < chunks.length) {
+      const i = next++;
+      for (let attempt = 0; ; attempt++) {
+        if (cancelled || fatal) return;
+        try { parts[i] = await synth(chunks[i], o); break; }
+        catch (e) {
+          if (e.fatal || attempt >= 3) { fatal = `Part ${i + 1} of ${chunks.length} failed: ${e.message}`; return; }
+          await new Promise(r => setTimeout(r, [2000, 5000, 12000][attempt]));
+        }
+      }
+      done++; setBar(done / chunks.length * 100); showMsg(`Part ${done} of ${chunks.length} ready…`);
+    }
+  }
+  await Promise.all([0, 1, 2].map(worker));
+  $("go").disabled = false; $("cancel").classList.add("hide");
+  if (fatal) { showMsg(fatal, true); return; }
+  if (cancelled) { showMsg("Cancelled."); setBar(0); return; }
+
+  const blob = new Blob(parts.map((p, i) => i ? stripId3(p) : p), { type: "audio/mpeg" });
+  const url = URL.createObjectURL(blob);
+  const name = "tts_" + new Date().toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-") + ".mp3";
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  showMsg(`Done in ${secs}s.`);
+  play(url, name, `${chunks.length} part(s) joined · ${(blob.size / 1048576).toFixed(1)} MB`);
+  addHistory(url, name, text);
+}
+
+/* ---------------- UI ---------------- */
+function play(url, name, info){
+  $("player").src = url; $("dl").href = url; $("dl").download = name;
+  $("resultInfo").textContent = info || name;
+  $("result").classList.remove("hide"); $("player").play().catch(() => {});
+}
+function addHistory(url, name, text){
+  const li = document.createElement("li");
+  const p = document.createElement("div"); p.className = "p"; p.textContent = text.slice(0, 140);
+  const a1 = document.createElement("a"); a1.href = "#"; a1.textContent = "Play";
+  a1.onclick = e => { e.preventDefault(); play(url, name); };
+  const a2 = document.createElement("a"); a2.href = url; a2.download = name; a2.textContent = "Download";
+  li.append(p, a1, a2);
+  const h = $("hist"); if (h.querySelector(".msg")) h.innerHTML = ""; h.prepend(li);
+}
+function updateStats(){
+  const t = $("text").value, words = (t.trim().match(/\S+/g) || []).length;
+  $("sChars").textContent = t.length.toLocaleString(); $("sWords").textContent = words.toLocaleString();
+  const bn = (t.match(BN_RE) || []).length, la = (t.match(LA_RE) || []).length;
+  $("sLang").textContent = !bn && !la ? "-" : bn && la ? "Bangla + English" : bn ? "Bangla" : "English";
+  $("sMin").textContent = Math.round(words / 130 / parseFloat($("speed").value) * 10) / 10;
+  LS.set("text", t);
+}
+function clearText(){ $("text").value = ""; updateStats(); }
+function setBar(p){ $("barFill").style.width = p + "%"; }
+function showMsg(t, err){ $("msg").textContent = t; $("msg").classList.toggle("err", !!err); }
+function setEngine(e){
+  engine = e; LS.set("engine", e);
+  document.querySelectorAll("#engines button").forEach(b => b.classList.toggle("on", b.dataset.e === e));
+  $("model").value = LS.get("model_" + e) || (e === "speech" ? cfg().tts : cfg().chat);
+}
+function refreshPill(){
+  const has = !!cfg().key; const p = $("keyPill");
+  p.textContent = has ? "API key saved in this browser" : "No API key yet"; p.classList.toggle("ok", has);
+}
+function openSettings(){
+  const c = cfg();
+  $("setKey").value = c.key; $("setBase").value = c.base; $("setTts").value = c.tts; $("setChat").value = c.chat;
+  $("testOut").classList.add("hide"); $("settings").showModal();
+}
+function saveSettings(close){
+  LS.set("key", $("setKey").value.trim()); LS.set("base", $("setBase").value.trim() || DEF.base);
+  LS.set("ttsModel", $("setTts").value.trim() || DEF.tts); LS.set("chatModel", $("setChat").value.trim() || DEF.chat);
+  LS.del("model_speech"); LS.del("model_chat");
+  refreshPill(); setEngine(engine);
+  if (close) $("settings").close();
+}
+function forgetKey(){ LS.del("key"); $("setKey").value = ""; refreshPill(); }
+
+async function testKey(){
+  saveSettings(false);
+  const c = cfg(), out = $("testOut"), lines = [];
+  out.classList.remove("hide"); out.textContent = "Testing…";
+  if (!c.key) { out.textContent = "Enter your key first."; return; }
+  try {
+    const r = await fetch(c.base + "/models", { headers: { "Authorization": "Bearer " + c.key } });
+    if (r.ok) {
+      const ids = ((await r.json()).data || []).map(m => m.id).sort();
+      const audio = ids.filter(m => /tts|audio|speech|voice|sonic|eleven/i.test(m));
+      lines.push(`✔ Key works. ${ids.length} models available.`,
+                 "Audio-looking models: " + (audio.join(", ") || "none found"), "");
+      $("modelList").innerHTML = ids.map(m => `<option value="${m}">`).join("");
+      lines._all = ids;
+    } else lines.push(`✘ Listing models failed: HTTP ${r.status}`);
+  } catch (e) {
+    lines.push("✘ The browser could not reach the API at all.",
+               "This usually means the API does not allow calls from websites (CORS).",
+               "Use the local app instead (start.bat) - see README.");
+    out.textContent = lines.join("\n"); return;
+  }
+  const sample = { text: "আমি বাংলায় কথা বলছি। This is a short test.", lang: "bn" };
+  for (const [label, fn, model] of [["Speech model", synthSpeech, c.tts], ["Audio chat model", synthChat, c.chat]]) {
+    try { const b = await fn(sample, { model, voice: "nova", style: "", speed: 1 });
+          lines.push(`✔ ${label} works with "${model}" (${b.length} bytes of audio)`);
+          if (!$("player").src) play(URL.createObjectURL(new Blob([b], {type: "audio/mpeg"})), "test.mp3", "Test clip"); }
+    catch (e) { lines.push(`✘ ${label} with "${model}": ${e.message}`); }
+  }
+  if (lines._all) lines.push("", "All models: " + lines._all.join(", "));
+  out.textContent = lines.join("\n");
+}
+
+/* ---------------- init ---------------- */
+$("voice").innerHTML = VOICES.map(v => `<option>${v}</option>`).join("");
+$("voice").value = LS.get("voice", "nova"); $("style").value = LS.get("style");
+$("text").value = LS.get("text");
+document.querySelectorAll("#engines button").forEach(b => b.onclick = () => setEngine(b.dataset.e));
+$("text").addEventListener("input", updateStats);
+$("speed").addEventListener("input", () => { $("speedVal").textContent = parseFloat($("speed").value).toFixed(2) + "x"; updateStats(); });
+setEngine(engine); refreshPill(); updateStats();
+</script>
+</body>
+</html>
