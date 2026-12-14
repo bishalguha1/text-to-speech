@@ -5,7 +5,7 @@ The web page splits long text into parts and calls this once per part, so each c
 stays small and fast (well inside Vercel's time and size limits). There is no word
 limit overall because the browser joins all the parts.
 
-Body (JSON): {"text": "...", "voice": "bn-BD-NabanitaNeural", "rate": "+0%"}
+Body (JSON): {"text": "...", "voice": "bn-BD-NabanitaNeural", "rate": "+0%", "pitch": "+0Hz", "volume": "+0%"}
 Optional:    set ACCESS_PASSWORD in Vercel -> requests must send header X-Access-Password.
 """
 
@@ -21,11 +21,12 @@ import edge_tts
 
 MAX_CHARS = 3000                      # the page sends ~1,800 per part
 VOICE_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2,4}(-[A-Za-z]+)?-[A-Za-z]+Neural$")
-RATE_RE = re.compile(r"^[+-]\d{1,3}%$")
+RATE_RE = re.compile(r"^[+-]\d{1,3}%$")          # rate and volume, e.g. "+10%"
+PITCH_RE = re.compile(r"^[+-]\d{1,3}Hz$")        # e.g. "-6Hz"
 
 
-async def _synth(text: str, voice: str, rate: str) -> bytes:
-    com = edge_tts.Communicate(text, voice, rate=rate)
+async def _synth(text: str, voice: str, rate: str, pitch: str, volume: str) -> bytes:
+    com = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, volume=volume)
     buf = bytearray()
     async for part in com.stream():
         if part["type"] == "audio":
@@ -33,11 +34,11 @@ async def _synth(text: str, voice: str, rate: str) -> bytes:
     return bytes(buf)
 
 
-def synth(text: str, voice: str, rate: str) -> bytes:
+def synth(text: str, voice: str, rate: str, pitch: str = "+0Hz", volume: str = "+0%") -> bytes:
     last = None
     for _ in range(2):                # one quick retry for network hiccups
         try:
-            audio = asyncio.run(_synth(text, voice, rate))
+            audio = asyncio.run(_synth(text, voice, rate, pitch, volume))
             if audio:
                 return audio
             last = RuntimeError("Microsoft returned no audio")
@@ -83,6 +84,8 @@ class handler(BaseHTTPRequestHandler):
         text = str(data.get("text", "")).strip()
         voice = str(data.get("voice", "bn-BD-NabanitaNeural"))
         rate = str(data.get("rate", "+0%"))
+        pitch = str(data.get("pitch", "+0Hz"))
+        volume = str(data.get("volume", "+0%"))
         if not text:
             return self._error(400, "No text.")
         if len(text) > MAX_CHARS:
@@ -91,9 +94,13 @@ class handler(BaseHTTPRequestHandler):
             return self._error(400, "Unknown voice.")
         if not RATE_RE.match(rate):
             rate = "+0%"
+        if not PITCH_RE.match(pitch):
+            pitch = "+0Hz"
+        if not RATE_RE.match(volume):
+            volume = "+0%"
 
         try:
-            audio = synth(text, voice, rate)
+            audio = synth(text, voice, rate, pitch, volume)
         except Exception as e:        # noqa: BLE001
             return self._error(502, f"Microsoft voice service failed: {e}")
         self._send(200, audio, "audio/mpeg")

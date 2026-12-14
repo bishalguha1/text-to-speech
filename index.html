@@ -107,6 +107,15 @@
       </select>
 
       <div id="edgeOpts">
+        <label>Tone</label>
+        <select id="tone">
+          <option value="normal">Normal</option>
+          <option value="soft">Soft / calm - gentle narration</option>
+          <option value="ad">Advertisement - upbeat, energetic</option>
+          <option value="drama">Drama / serious - slow, deep</option>
+          <option value="news">News - clear, slightly brisk</option>
+        </select>
+        <div class="msg" id="toneInfo" style="font-size:12px;margin-top:4px"></div>
         <label>Bengali voice</label>
         <select id="voiceBn"></select>
         <label>English voice</label>
@@ -182,6 +191,15 @@ const EDGE_VOICES = {
        ["en-US-AriaNeural","Aria - US, female"],["en-US-JennyNeural","Jenny - US, female"],["en-US-AndrewNeural","Andrew - US, male"],
        ["en-IN-PrabhatNeural","Prabhat - India, male"],["en-IN-NeerjaNeural","Neerja - India, female"]]
 };
+// Tone presets for the free voices: speed (%), pitch (Hz), volume (%). The Speed slider adds on top.
+const TONES = {
+  normal: { rate: 0,   pitch: 0,  volume: 0,   label: "Default delivery" },
+  soft:   { rate: -12, pitch: -4, volume: -15, label: "Slower, a little lower and quieter" },
+  ad:     { rate: 12,  pitch: 6,  volume: 10,  label: "Faster, brighter and louder" },
+  drama:  { rate: -15, pitch: -8, volume: 0,   label: "Slow and deep, room for pauses" },
+  news:   { rate: 5,   pitch: 0,  volume: 0,   label: "Neutral and a touch brisk" },
+};
+const signed = (n, unit) => (n >= 0 ? "+" : "") + Math.round(n) + unit;
 const LS = {
   get: (k, d = "") => { try { return localStorage.getItem("tts_" + k) ?? d } catch(e) { return d } },
   set: (k, v) => { try { localStorage.setItem("tts_" + k, v) } catch(e) {} },
@@ -255,13 +273,18 @@ function serverUrl(){
 }
 
 // Free Microsoft voices through our own /api/speak function
+function edgeBody(chunk, o){
+  const t = TONES[o.tone] || TONES.normal;
+  const rate = Math.max(-50, Math.min(100, t.rate + (o.speed - 1) * 100));
+  return { text: chunk.text, voice: chunk.lang === "bn" ? o.voiceBn : o.voiceEn,
+           rate: signed(rate, "%"), pitch: signed(t.pitch, "Hz"), volume: signed(t.volume, "%") };
+}
 async function synthEdge(chunk, o){
   let r;
   try {
     r = await fetch(serverUrl(), { method: "POST",
       headers: { "Content-Type": "application/json", "X-Access-Password": cfg().pw },
-      body: JSON.stringify({ text: chunk.text, voice: chunk.lang === "bn" ? o.voiceBn : o.voiceEn,
-                             rate: (o.speed >= 1 ? "+" : "") + Math.round((o.speed - 1) * 100) + "%" }) });
+      body: JSON.stringify(edgeBody(chunk, o)) });
   } catch (e) {
     if (e instanceof ApiError) throw e;
     throw new ApiError("Could not reach the voice server (network problem).", false);
@@ -306,8 +329,9 @@ async function generate(){
   const text = cleanText($("text").value);
   if (!text) { showMsg("Paste some text first.", true); return; }
   const o = { model: $("model").value.trim() || cfg().tts, voice: $("voice").value, style: $("style").value.trim(),
-              voiceBn: $("voiceBn").value, voiceEn: $("voiceEn").value, speed: parseFloat($("speed").value) };
-  LS.set("voice", o.voice); LS.set("style", o.style); LS.set("vbn", o.voiceBn); LS.set("ven", o.voiceEn);
+              voiceBn: $("voiceBn").value, voiceEn: $("voiceEn").value, speed: parseFloat($("speed").value),
+              tone: $("tone").value };
+  LS.set("voice", o.voice); LS.set("tone", o.tone); LS.set("style", o.style); LS.set("vbn", o.voiceBn); LS.set("ven", o.voiceEn);
   if (engine === "speech") LS.set("model", o.model);
 
   const max = engine === "edge" ? 1800 : 3800;
@@ -412,7 +436,7 @@ async function testAll(){
   out.classList.remove("hide"); out.textContent = "Testing…";
   const sample = { text: "আমি বাংলায় কথা বলছি।", lang: "bn" };
   try {
-    const b = await synthEdge(sample, { voiceBn: $("voiceBn").value, voiceEn: $("voiceEn").value, speed: 1 });
+    const b = await synthEdge(sample, { voiceBn: $("voiceBn").value, voiceEn: $("voiceEn").value, speed: 1, tone: $("tone").value });
     lines.push(`✔ Free Microsoft voices work (${(b.length / 1024).toFixed(0)} KB test clip - playing it now).`);
     play(URL.createObjectURL(new Blob([b], {type: "audio/mpeg"})), "test.mp3", "Test clip");
   } catch (e) { lines.push("✘ Free Microsoft voices: " + e.message); }
@@ -433,6 +457,9 @@ $("style").value = LS.get("style"); $("text").value = LS.get("text");
 document.querySelectorAll("#engines button").forEach(b => b.onclick = () => setEngine(b.dataset.e));
 $("text").addEventListener("input", updateStats);
 $("speed").addEventListener("input", () => { $("speedVal").textContent = parseFloat($("speed").value).toFixed(2) + "x"; updateStats(); });
+$("tone").value = TONES[LS.get("tone")] ? LS.get("tone") : "normal";
+const showTone = () => { $("toneInfo").textContent = TONES[$("tone").value].label; LS.set("tone", $("tone").value); };
+$("tone").addEventListener("change", showTone); showTone();
 setEngine(engine); updateStats();
 </script>
 </body>
