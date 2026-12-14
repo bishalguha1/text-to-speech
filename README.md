@@ -1,46 +1,50 @@
 # Text to Speech - Bangla & English
 
-Paste Bengali, English or mixed text of any length and get one MP3.
-Uses Token Harbor (or any OpenAI-compatible API) for the voice.
+Paste Bengali, English or mixed text of **any length** and get one MP3.
+Default voices are the free Microsoft neural voices (no API key, no quota, no word limit).
 
-**Live site:** https://bishalguha1.github.io/text-to-speech/
+## Deploy on Vercel (one time)
 
-## Using the website
+1. Go to https://vercel.com/new and **Import** this GitHub repo (`text-to-speech`).
+2. Leave every setting as it is (Framework: Other) and click **Deploy**.
+3. Open the address Vercel gives you (e.g. `https://text-to-speech-xxxx.vercel.app`).
+4. Click **Settings → Save & test**. You should hear a short Bangla test clip.
 
-1. Open the live site and click **Settings**.
-2. Paste your Token Harbor API key (`thk_...`) and click **Save & test my key**.
-   - The test lists the models your key can use and tries a short clip on both engines.
-3. Paste your text, pick a voice, click **Convert to speech**, then **Download MP3**.
+Every push to `main` redeploys automatically.
 
-Your key is saved only in your own browser (localStorage). It is never in this repository,
-so the public code is safe. Anyone else who opens the site has to use their own key.
+**Optional: keep strangers out.** In Vercel → Project → Settings → Environment Variables add
+`ACCESS_PASSWORD` = any password, then redeploy. On the site, put the same password in
+Settings → Access password (saved only in your browser).
 
 ## How it works
 
 ```
-your text
+your text (any length)
   -> clean it          (remove markdown symbols, keep Bengali conjunct characters)
   -> split it          (into sentences; each marked Bangla or English)
-  -> pack into parts   (~3,800 characters each, under the API's per-request limit)
-  -> send each part to the API from your browser (3 at a time, retries on errors)
-  -> join every part in order into one MP3 in your browser
+  -> pack into parts   (~1,800 characters each)
+  -> browser sends 4 parts at a time to /api/speak (Vercel function, Microsoft voices)
+  -> browser joins every part in order into one MP3
   -> play / download
 ```
 
-There is no word limit: long text simply becomes more parts.
+Each request is small and quick, so Vercel's per-request limits never matter, and there is
+no overall word limit. Nothing is stored on the server: the MP3 lives in your browser until
+you download it.
 
-**Engines**
-- **Speech model** - `POST /v1/audio/speech` (e.g. `gpt-4o-mini-tts`). The Style box sets the tone.
-- **Audio chat model** - `POST /v1/chat/completions` with audio output (e.g. `gpt-4o-audio-preview`).
+**Voices:** Bengali - Nabanita / Pradeep (Bangladesh), Tanishaa / Bashkar (India).
+English - Ryan, Sonia (UK), Guy, Aria, Jenny, Andrew (US), Prabhat, Neerja (India).
+**Language = Auto** switches voice sentence by sentence for mixed text.
 
-**Language = Auto** gives each sentence Bengali or English reading instructions, so mixed text reads naturally.
+**My own API key (optional):** any OpenAI-compatible `/v1/audio/speech` API (e.g. OpenAI).
+Key, base URL and model go in Settings, saved only in your browser.
 
-## If the website can't reach the API
+## Files
 
-If "Save & test my key" says the browser could not reach the API, the provider blocks calls
-made from web pages (CORS). Use the local app in this repo instead - it calls the API from
-your computer, and also has free Microsoft Bangla voices (no key):
+- `index.html` - the whole website
+- `api/speak.py` - Vercel function: one part of text -> MP3 (Microsoft voices via edge-tts)
+- `requirements.txt`, `vercel.json` - Vercel setup
+- `local-app/` - the same tool as a desktop app for Windows (`start.bat`), saves MP3s in `local-app/outputs`
 
-- Windows: double-click `start.bat`, it opens http://127.0.0.1:5055
-- Files: `app.py`, `tts_engine.py`, `static/index.html`, `requirements.txt`
-- The local app's key lives in `.env` (ignored by git - never commit it).
+Note: the Microsoft voices come from the service behind Microsoft Edge's "Read aloud".
+It is free and widely used but not an official API, so Microsoft could limit very heavy use.

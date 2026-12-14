@@ -93,10 +93,10 @@
     <div class="card">
       <label style="margin-top:0">Engine</label>
       <div class="seg" id="engines">
-        <button data-e="speech" class="on">Speech model
-          <small>/v1/audio/speech (e.g. gpt-4o-mini-tts)</small></button>
-        <button data-e="chat">Audio chat model
-          <small>a chat model that answers in audio</small></button>
+        <button data-e="edge" class="on">Free Microsoft voices
+          <small>no key, no word limit, natural Bangla</small></button>
+        <button data-e="speech">My own API key
+          <small>any OpenAI-compatible /v1/audio/speech</small></button>
       </div>
 
       <label>Language</label>
@@ -106,15 +106,22 @@
         <option value="en">English only</option>
       </select>
 
-      <label>Model</label>
-      <input type="text" id="model" list="modelList" placeholder="model id">
-      <datalist id="modelList"></datalist>
+      <div id="edgeOpts">
+        <label>Bengali voice</label>
+        <select id="voiceBn"></select>
+        <label>English voice</label>
+        <select id="voiceEn"></select>
+      </div>
 
-      <label>Voice</label>
-      <select id="voice"></select>
-
-      <label>Style (optional)</label>
-      <input type="text" id="style" placeholder="e.g. calm storyteller, warm, clear pauses">
+      <div id="keyOpts" class="hide">
+        <label>Model</label>
+        <input type="text" id="model" list="modelList" placeholder="model id">
+        <datalist id="modelList"></datalist>
+        <label>Voice</label>
+        <select id="voice"></select>
+        <label>Style (optional)</label>
+        <input type="text" id="style" placeholder="e.g. calm storyteller, warm, clear pauses">
+      </div>
 
       <label>Speed</label>
       <div class="range"><input type="range" id="speed" min="0.7" max="1.5" step="0.05" value="1"><span id="speedVal">1.00x</span></div>
@@ -135,23 +142,29 @@
 </div>
 
 <dialog id="settings">
-  <h3 style="margin-top:0">API settings</h3>
-  <p class="msg" style="margin-top:-6px">Your key is saved only in <b>this browser</b> (localStorage). It is never put in the website's code or sent anywhere except the API below.</p>
-  <label>Token Harbor API key</label>
-  <input type="password" id="setKey" placeholder="thk_…" autocomplete="off">
-  <label>Base URL</label>
-  <input type="text" id="setBase">
+  <h3 style="margin-top:0">Settings</h3>
+  <p class="msg" style="margin-top:-6px">Everything here is saved only in <b>this browser</b>. Nothing is put in the website's code.</p>
+
+  <h4 style="margin:14px 0 0">Free Microsoft voices</h4>
+  <label>Access password <span style="text-transform:none;font-weight:400">(only if you set ACCESS_PASSWORD on Vercel)</span></label>
+  <input type="password" id="setPw" autocomplete="off">
+  <label>Voice server <span style="text-transform:none;font-weight:400">(leave empty on the Vercel site)</span></label>
+  <input type="text" id="setServer" placeholder="https://your-project.vercel.app">
+
+  <h4 style="margin:20px 0 0">My own API key (optional)</h4>
+  <label>API key</label>
+  <input type="password" id="setKey" placeholder="sk-… / thk_…" autocomplete="off">
   <div class="row">
+    <div><label>Base URL</label><input type="text" id="setBase"></div>
     <div><label>Speech model</label><input type="text" id="setTts"></div>
-    <div><label>Audio chat model</label><input type="text" id="setChat"></div>
   </div>
   <div class="row" style="margin-top:16px">
     <button class="btn" onclick="saveSettings(true)">Save</button>
-    <button class="btn ghost" onclick="testKey()">Save &amp; test my key</button>
+    <button class="btn ghost" onclick="testAll()">Save &amp; test</button>
   </div>
   <pre id="testOut" class="hide"></pre>
   <div class="row" style="margin-top:10px">
-    <button class="btn ghost small" style="flex:0" onclick="forgetKey()">Remove key from this browser</button>
+    <button class="btn ghost small" style="flex:0" onclick="forgetKey()">Remove API key</button>
     <span></span>
     <button class="btn ghost small" style="flex:0" onclick="settings.close()">Close</button>
   </div>
@@ -160,16 +173,25 @@
 <script>
 /* ---------------- settings ---------------- */
 const $ = id => document.getElementById(id);
-const DEF = {base: "https://tokenharbor.ai/v1", tts: "gpt-4o-mini-tts", chat: "gpt-4o-audio-preview"};
-const VOICES = ["alloy","ash","ballad","coral","echo","fable","nova","onyx","sage","shimmer","verse","marin","cedar"];
+const DEF = {base: "https://api.openai.com/v1", tts: "gpt-4o-mini-tts"};
+const OPENAI_VOICES = ["alloy","ash","ballad","coral","echo","fable","nova","onyx","sage","shimmer","verse","marin","cedar"];
+const EDGE_VOICES = {
+  bn: [["bn-BD-NabanitaNeural","Nabanita - Bangladesh, female"],["bn-BD-PradeepNeural","Pradeep - Bangladesh, male"],
+       ["bn-IN-TanishaaNeural","Tanishaa - India, female"],["bn-IN-BashkarNeural","Bashkar - India, male"]],
+  en: [["en-GB-RyanNeural","Ryan - UK, male"],["en-GB-SoniaNeural","Sonia - UK, female"],["en-US-GuyNeural","Guy - US, male"],
+       ["en-US-AriaNeural","Aria - US, female"],["en-US-JennyNeural","Jenny - US, female"],["en-US-AndrewNeural","Andrew - US, male"],
+       ["en-IN-PrabhatNeural","Prabhat - India, male"],["en-IN-NeerjaNeural","Neerja - India, female"]]
+};
 const LS = {
   get: (k, d = "") => { try { return localStorage.getItem("tts_" + k) ?? d } catch(e) { return d } },
   set: (k, v) => { try { localStorage.setItem("tts_" + k, v) } catch(e) {} },
   del: k => { try { localStorage.removeItem("tts_" + k) } catch(e) {} },
 };
-const cfg = () => ({ key: LS.get("key"), base: (LS.get("base") || DEF.base).replace(/\/+$/, ""),
-                     tts: LS.get("ttsModel") || DEF.tts, chat: LS.get("chatModel") || DEF.chat });
-let engine = LS.get("engine", "speech"), cancelled = false;
+const cfg = () => ({
+  key: LS.get("key"), base: (LS.get("base") || DEF.base).replace(/\/+$/, ""), tts: LS.get("ttsModel") || DEF.tts,
+  pw: LS.get("pw"), server: (LS.get("server") || "").replace(/\/+$/, "")
+});
+let engine = LS.get("engine2", "edge"), cancelled = false;
 
 /* ---------------- text processing ---------------- */
 const BN_RE = /[ঀ-৿]/g, LA_RE = /[A-Za-z]/g;
@@ -177,7 +199,6 @@ const LANG_INSTR = {
   bn: "Read this aloud in natural, clear standard Bengali (Bangla) with correct Bengali pronunciation. Keep English names and words in English pronunciation.",
   en: "Read this aloud in clear, natural English."
 };
-
 function cleanText(t){
   t = t.replace(/\r\n?/g, "\n").replace(/[​⁠﻿­]/g, "");   // keep ZWJ/ZWNJ for Bengali
   t = t.replace(/^\s{0,3}#{1,6}\s*/gm, "").replace(/^\s*>\s?/gm, "").replace(/^\s*[-*+]\s+/gm, "")
@@ -187,7 +208,7 @@ function cleanText(t){
 function detectLang(s){
   const bn = (s.match(BN_RE) || []).length, la = (s.match(LA_RE) || []).length;
   if (!bn && !la) return "";
-  return bn >= 0.25 * la ? "bn" : "en";          // English names inside Bengali lines are normal
+  return bn >= 0.25 * la ? "bn" : "en";
 }
 function hardSplit(s, max){
   const out = []; let cur = "";
@@ -206,8 +227,7 @@ function splitText(text, max, mode){
     const lang = (mode === "bn" || mode === "en") ? mode : detectLang(raw);
     for (const p of (raw.length <= max ? [raw] : hardSplit(raw, max))) sents.push([p, lang]);
   }
-  const firstReal = (sents.find(s => s[1]) || [, "bn"])[1];
-  let last = firstReal;
+  let last = (sents.find(s => s[1]) || [, "bn"])[1];
   sents.forEach(s => { s[1] = s[1] || last; last = s[1]; });
   const chunks = []; let cur = "", curLang = null;
   for (const [s, lang] of sents) {
@@ -218,52 +238,59 @@ function splitText(text, max, mode){
   return chunks;
 }
 
-/* ---------------- API calls ---------------- */
+/* ---------------- engines ---------------- */
 class ApiError extends Error { constructor(msg, fatal){ super(msg); this.fatal = fatal; } }
 
-async function call(url, body){
-  const c = cfg();
-  let r;
-  try {
-    r = await fetch(url, { method: "POST", headers: { "Authorization": "Bearer " + c.key, "Content-Type": "application/json" },
-                           body: JSON.stringify(body) });
-  } catch (e) {
-    throw new ApiError("Could not reach the API from this web page. Either the network failed, or the API blocks " +
-                       "requests from websites (CORS). If it keeps happening, use the local app instead (see README).", false);
-  }
-  if (!r.ok) {
-    let m = await r.text();
-    try { const j = JSON.parse(m); m = (j.error && (j.error.message || JSON.stringify(j.error))) || m; } catch(e) {}
-    throw new ApiError(`HTTP ${r.status}: ${String(m).slice(0, 300)}`, [400, 401, 403, 404].includes(r.status));
-  }
-  return r;
+async function readError(r){
+  let m = await r.text();
+  try { const j = JSON.parse(m); m = (j.error && (j.error.message || j.error)) || m; } catch(e) {}
+  return `HTTP ${r.status}: ${String(m).slice(0, 300)}`;
+}
+function serverUrl(){
+  const s = cfg().server;
+  if (s) return s + "/api/speak";
+  if (location.hostname.endsWith("github.io") || location.protocol === "file:")
+    throw new ApiError("The free voices need the Vercel server. Open the Vercel version of this site, or put its address in Settings → Voice server.", true);
+  return "/api/speak";
 }
 
-async function synthSpeech(chunk, o){
+// Free Microsoft voices through our own /api/speak function
+async function synthEdge(chunk, o){
+  let r;
+  try {
+    r = await fetch(serverUrl(), { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Access-Password": cfg().pw },
+      body: JSON.stringify({ text: chunk.text, voice: chunk.lang === "bn" ? o.voiceBn : o.voiceEn,
+                             rate: (o.speed >= 1 ? "+" : "") + Math.round((o.speed - 1) * 100) + "%" }) });
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError("Could not reach the voice server (network problem).", false);
+  }
+  if (!r.ok) throw new ApiError(await readError(r), [400, 401, 404, 405, 413].includes(r.status));
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.length < 200) throw new ApiError("The voice server returned an empty file.", false);
+  return buf;
+}
+
+// Your own OpenAI-compatible key, called straight from the browser
+async function synthKey(chunk, o){
+  const c = cfg();
+  if (!c.key) throw new ApiError("Add your API key in Settings, or use the free Microsoft voices.", true);
   const body = { model: o.model, input: chunk.text, voice: o.voice, response_format: "mp3" };
   const instr = [LANG_INSTR[chunk.lang], o.style].filter(Boolean).join(" ");
   if (instr && !/tts-1/.test(o.model)) body.instructions = instr;
   if (Math.abs(o.speed - 1) > 0.01) body.speed = o.speed;
-  const r = await call(cfg().base + "/audio/speech", body);
+  let r;
+  try {
+    r = await fetch(c.base + "/audio/speech", { method: "POST",
+      headers: { "Authorization": "Bearer " + c.key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) {
+    throw new ApiError("Could not reach the API from this page (network problem, or the API blocks website calls).", false);
+  }
+  if (!r.ok) throw new ApiError(await readError(r), [400, 401, 403, 404].includes(r.status));
   const type = r.headers.get("content-type") || "";
-  if (type.includes("json") || type.includes("html")) throw new ApiError("The API did not return audio: " + (await r.text()).slice(0, 200), true);
-  const buf = new Uint8Array(await r.arrayBuffer());
-  if (buf.length < 200) throw new ApiError("The API returned an empty audio file.", false);
-  return buf;
-}
-
-async function synthChat(chunk, o){
-  let sys = "You are a text-to-speech reader. Read the user's text aloud exactly as written, word for word, in its own language. " +
-            "Do not translate, summarise, add, skip or comment on anything. " + LANG_INSTR[chunk.lang];
-  if (Math.abs(o.speed - 1) > 0.01) sys += ` Speak at about ${o.speed.toFixed(2)}x normal speed.`;
-  if (o.style) sys += " Style: " + o.style;
-  const r = await call(cfg().base + "/chat/completions", {
-    model: o.model, modalities: ["text", "audio"], audio: { voice: o.voice, format: "mp3" },
-    messages: [{ role: "system", content: sys }, { role: "user", content: chunk.text }] });
-  const j = await r.json();
-  const data = j?.choices?.[0]?.message?.audio?.data;
-  if (!data) throw new ApiError("This model replied without audio. Pick an audio-capable model, or use the Speech model engine.", true);
-  return Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  if (type.includes("json") || type.includes("html")) throw new ApiError("The API did not return audio.", true);
+  return new Uint8Array(await r.arrayBuffer());
 }
 
 function stripId3(b){
@@ -276,23 +303,21 @@ function stripId3(b){
 
 /* ---------------- main job ---------------- */
 async function generate(){
-  const c = cfg();
-  if (!c.key) { openSettings(); showMsg("Add your API key first.", true); return; }
   const text = cleanText($("text").value);
   if (!text) { showMsg("Paste some text first.", true); return; }
-  const o = { model: $("model").value.trim(), voice: $("voice").value, style: $("style").value.trim(),
-              speed: parseFloat($("speed").value) };
-  if (!o.model) { showMsg("Enter a model id.", true); return; }
-  LS.set("voice", o.voice); LS.set("style", o.style); LS.set("model_" + engine, o.model);
+  const o = { model: $("model").value.trim() || cfg().tts, voice: $("voice").value, style: $("style").value.trim(),
+              voiceBn: $("voiceBn").value, voiceEn: $("voiceEn").value, speed: parseFloat($("speed").value) };
+  LS.set("voice", o.voice); LS.set("style", o.style); LS.set("vbn", o.voiceBn); LS.set("ven", o.voiceEn);
+  if (engine === "speech") LS.set("model", o.model);
 
-  const max = engine === "speech" ? 3800 : 3000;
-  const synth = engine === "speech" ? synthSpeech : synthChat;
+  const max = engine === "edge" ? 1800 : 3800;
+  const synth = engine === "edge" ? synthEdge : synthKey;
   const chunks = splitText(text, max, $("lang").value);
   const parts = new Array(chunks.length);
   let done = 0, next = 0, fatal = null;
   cancelled = false;
-  $("go").disabled = true; $("cancel").classList.remove("hide"); setBar(0);
-  showMsg(`Sending ${chunks.length} part(s)…`);
+  $("go").disabled = true; $("cancel").classList.remove("hide"); setBar(0); $("result").classList.add("hide");
+  showMsg(`Making ${chunks.length} part(s)…`);
   const t0 = Date.now();
 
   async function worker(){
@@ -302,14 +327,14 @@ async function generate(){
         if (cancelled || fatal) return;
         try { parts[i] = await synth(chunks[i], o); break; }
         catch (e) {
-          if (e.fatal || attempt >= 3) { fatal = `Part ${i + 1} of ${chunks.length} failed: ${e.message}`; return; }
+          if (e.fatal || attempt >= 3) { fatal = chunks.length > 1 ? `Part ${i + 1} of ${chunks.length} failed: ${e.message}` : e.message; return; }
           await new Promise(r => setTimeout(r, [2000, 5000, 12000][attempt]));
         }
       }
       done++; setBar(done / chunks.length * 100); showMsg(`Part ${done} of ${chunks.length} ready…`);
     }
   }
-  await Promise.all([0, 1, 2].map(worker));
+  await Promise.all([0, 1, 2, 3].map(worker));
   $("go").disabled = false; $("cancel").classList.add("hide");
   if (fatal) { showMsg(fatal, true); return; }
   if (cancelled) { showMsg("Cancelled."); setBar(0); return; }
@@ -317,8 +342,7 @@ async function generate(){
   const blob = new Blob(parts.map((p, i) => i ? stripId3(p) : p), { type: "audio/mpeg" });
   const url = URL.createObjectURL(blob);
   const name = "tts_" + new Date().toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-") + ".mp3";
-  const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  showMsg(`Done in ${secs}s.`);
+  showMsg(`Done in ${((Date.now() - t0) / 1000).toFixed(1)}s.`);
   play(url, name, `${chunks.length} part(s) joined · ${(blob.size / 1048576).toFixed(1)} MB`);
   addHistory(url, name, text);
 }
@@ -350,68 +374,66 @@ function clearText(){ $("text").value = ""; updateStats(); }
 function setBar(p){ $("barFill").style.width = p + "%"; }
 function showMsg(t, err){ $("msg").textContent = t; $("msg").classList.toggle("err", !!err); }
 function setEngine(e){
-  engine = e; LS.set("engine", e);
+  engine = e; LS.set("engine2", e);
   document.querySelectorAll("#engines button").forEach(b => b.classList.toggle("on", b.dataset.e === e));
-  $("model").value = LS.get("model_" + e) || (e === "speech" ? cfg().tts : cfg().chat);
+  $("edgeOpts").classList.toggle("hide", e !== "edge");
+  $("keyOpts").classList.toggle("hide", e === "edge");
+  refreshPill();
 }
 function refreshPill(){
-  const has = !!cfg().key; const p = $("keyPill");
+  const p = $("keyPill");
+  if (engine === "edge") { p.textContent = "Free voices - no key needed"; p.classList.add("ok"); return; }
+  const has = !!cfg().key;
   p.textContent = has ? "API key saved in this browser" : "No API key yet"; p.classList.toggle("ok", has);
+}
+function fillSelect(sel, items, saved){
+  sel.innerHTML = items.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  if (saved && items.some(i => i[0] === saved)) sel.value = saved;
 }
 function openSettings(){
   const c = cfg();
-  $("setKey").value = c.key; $("setBase").value = c.base; $("setTts").value = c.tts; $("setChat").value = c.chat;
+  $("setPw").value = c.pw; $("setServer").value = c.server;
+  $("setKey").value = c.key; $("setBase").value = c.base; $("setTts").value = c.tts;
   $("testOut").classList.add("hide"); $("settings").showModal();
 }
 function saveSettings(close){
+  LS.set("pw", $("setPw").value); LS.set("server", $("setServer").value.trim());
   LS.set("key", $("setKey").value.trim()); LS.set("base", $("setBase").value.trim() || DEF.base);
-  LS.set("ttsModel", $("setTts").value.trim() || DEF.tts); LS.set("chatModel", $("setChat").value.trim() || DEF.chat);
-  LS.del("model_speech"); LS.del("model_chat");
-  refreshPill(); setEngine(engine);
+  LS.set("ttsModel", $("setTts").value.trim() || DEF.tts);
+  if (!LS.get("model")) $("model").value = cfg().tts;
+  refreshPill();
   if (close) $("settings").close();
 }
 function forgetKey(){ LS.del("key"); $("setKey").value = ""; refreshPill(); }
 
-async function testKey(){
+async function testAll(){
   saveSettings(false);
-  const c = cfg(), out = $("testOut"), lines = [];
+  const out = $("testOut"), lines = [];
   out.classList.remove("hide"); out.textContent = "Testing…";
-  if (!c.key) { out.textContent = "Enter your key first."; return; }
+  const sample = { text: "আমি বাংলায় কথা বলছি।", lang: "bn" };
   try {
-    const r = await fetch(c.base + "/models", { headers: { "Authorization": "Bearer " + c.key } });
-    if (r.ok) {
-      const ids = ((await r.json()).data || []).map(m => m.id).sort();
-      const audio = ids.filter(m => /tts|audio|speech|voice|sonic|eleven/i.test(m));
-      lines.push(`✔ Key works. ${ids.length} models available.`,
-                 "Audio-looking models: " + (audio.join(", ") || "none found"), "");
-      $("modelList").innerHTML = ids.map(m => `<option value="${m}">`).join("");
-      lines._all = ids;
-    } else lines.push(`✘ Listing models failed: HTTP ${r.status}`);
-  } catch (e) {
-    lines.push("✘ The browser could not reach the API at all.",
-               "This usually means the API does not allow calls from websites (CORS).",
-               "Use the local app instead (start.bat) - see README.");
-    out.textContent = lines.join("\n"); return;
+    const b = await synthEdge(sample, { voiceBn: $("voiceBn").value, voiceEn: $("voiceEn").value, speed: 1 });
+    lines.push(`✔ Free Microsoft voices work (${(b.length / 1024).toFixed(0)} KB test clip - playing it now).`);
+    play(URL.createObjectURL(new Blob([b], {type: "audio/mpeg"})), "test.mp3", "Test clip");
+  } catch (e) { lines.push("✘ Free Microsoft voices: " + e.message); }
+  if (cfg().key) {
+    try { await synthKey(sample, { model: cfg().tts, voice: "nova", style: "", speed: 1 });
+          lines.push(`✔ Your API key works with "${cfg().tts}".`); }
+    catch (e) { lines.push(`✘ Your API key with "${cfg().tts}": ${e.message}`); }
   }
-  const sample = { text: "আমি বাংলায় কথা বলছি। This is a short test.", lang: "bn" };
-  for (const [label, fn, model] of [["Speech model", synthSpeech, c.tts], ["Audio chat model", synthChat, c.chat]]) {
-    try { const b = await fn(sample, { model, voice: "nova", style: "", speed: 1 });
-          lines.push(`✔ ${label} works with "${model}" (${b.length} bytes of audio)`);
-          if (!$("player").src) play(URL.createObjectURL(new Blob([b], {type: "audio/mpeg"})), "test.mp3", "Test clip"); }
-    catch (e) { lines.push(`✘ ${label} with "${model}": ${e.message}`); }
-  }
-  if (lines._all) lines.push("", "All models: " + lines._all.join(", "));
   out.textContent = lines.join("\n");
 }
 
 /* ---------------- init ---------------- */
-$("voice").innerHTML = VOICES.map(v => `<option>${v}</option>`).join("");
-$("voice").value = LS.get("voice", "nova"); $("style").value = LS.get("style");
-$("text").value = LS.get("text");
+fillSelect($("voiceBn"), EDGE_VOICES.bn, LS.get("vbn"));
+fillSelect($("voiceEn"), EDGE_VOICES.en, LS.get("ven"));
+fillSelect($("voice"), OPENAI_VOICES.map(v => [v, v]), LS.get("voice", "nova"));
+$("model").value = LS.get("model") || cfg().tts;
+$("style").value = LS.get("style"); $("text").value = LS.get("text");
 document.querySelectorAll("#engines button").forEach(b => b.onclick = () => setEngine(b.dataset.e));
 $("text").addEventListener("input", updateStats);
 $("speed").addEventListener("input", () => { $("speedVal").textContent = parseFloat($("speed").value).toFixed(2) + "x"; updateStats(); });
-setEngine(engine); refreshPill(); updateStats();
+setEngine(engine); updateStats();
 </script>
 </body>
 </html>
