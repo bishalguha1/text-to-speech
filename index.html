@@ -356,46 +356,108 @@ async function synthKey(chunk, o){
   return new Uint8Array(await r.arrayBuffer());
 }
 
-// Google Gemini speech, called straight from the browser with your own free AI Studio key
-async function synthGemini(chunk, o){
-  const c = cfg();
-  if (!c.gemKey) throw new ApiError("Add your Gemini API key in Settings (free from aistudio.google.com/apikey).", true);
-  const lang = chunk.lang === "bn" ? "Bengali (Bangla)" : "English";
-  let how = GEM_TONE[o.tone] || GEM_TONE.normal;
-  if (o.gemStyle) how += ", " + o.gemStyle;
-  if (o.speed < 0.95) how += ", at a slower pace"; else if (o.speed > 1.05) how += ", at a faster pace";
-  const prompt = `Read the following ${lang} text aloud exactly as written, word for word, ${how}. ` +
-                 `Do not add, skip, translate or comment on anything.\n\n${chunk.text}`;
+// Google Gemini speech, called straight from the browser with your own free AI Studio key.
+// Gemini 3.8+ TTS reads the text field WORD FOR WORD, so the transcript must contain only the user's text;
+// all delivery directions go in a separate speech_metadata "style" field (never spoken).
+const isVerbatimGemini = m => /gemini-(3\.(8|9)|[4-9])/i.test(m);
+
+function gemStyle(chunk, o){
+  const parts = [chunk.lang === "bn" ? "natural standard Bangla (Bengali) as spoken in Bangladesh, English names in English pronunciation"
+                                     : "clear natural English"];
+  parts.push(GEM_TONE[o.tone] || GEM_TONE.normal);
+  if (o.gemStyle) parts.push(o.gemStyle);
+  if (o.speed < 0.95) parts.push("at a slower pace"); else if (o.speed > 1.05) parts.push("at a faster pace");
+  return parts.join("; ");
+}
+
+async function gemPost(url, body){
   let r;
   try {
-    r = await fetch(`${GEM_API}/models/${encodeURIComponent(c.gemModel)}:generateContent`, {
-      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": c.gemKey },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: o.gemVoice } } } } }) });
+    r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": cfg().gemKey },
+                           body: JSON.stringify(body) });
   } catch (e) { throw new ApiError("Could not reach Google (network problem).", false); }
-  if (!r.ok) {
-    const raw = await r.text(); let msg = raw, wait = 0;
-    try {
-      const j = JSON.parse(raw); msg = j.error?.message || raw;
-      const info = (j.error?.details || []).find(d => (d["@type"] || "").includes("RetryInfo"));
-      if (info?.retryDelay) wait = parseFloat(info.retryDelay) || 0;
-    } catch(e) {}
-    if (r.status === 429) {
-      if (/per ?day|PerDay|daily/i.test(msg))
-        throw new ApiError("Gemini's free daily limit is used up. It resets at midnight US Pacific time (around 1-2 PM in Bangladesh). Use the free Microsoft voices meanwhile.", true);
-      const err = new ApiError("Gemini per-minute limit - waiting…", false); err.wait = Math.min(Math.max(wait, 20), 65); throw err;
-    }
-    throw new ApiError(`Gemini HTTP ${r.status}: ${String(msg).slice(0, 300)}`, [400, 401, 403, 404].includes(r.status));
+  if (r.ok) return r.json();
+  const raw = await r.text(); let msg = raw, wait = 0;
+  try {
+    const j = JSON.parse(raw); msg = j.error?.message || raw;
+    const info = (j.error?.details || []).find(d => (d["@type"] || "").includes("RetryInfo"));
+    if (info?.retryDelay) wait = parseFloat(info.retryDelay) || 0;
+  } catch(e) {}
+  if (r.status === 429) {
+    if (/per ?day|PerDay|daily/i.test(msg))
+      throw new ApiError("Gemini's free daily limit is used up. It resets at midnight US Pacific time (around 1-2 PM in Bangladesh). Use the free Microsoft voices meanwhile.", true);
+    const err = new ApiError("Gemini per-minute limit - waiting…", false); err.wait = Math.min(Math.max(wait, 20), 65); throw err;
   }
-  const j = await r.json();
+  const err = new ApiError(`Gemini HTTP ${r.status}: ${String(msg).slice(0, 300)}`, [400, 401, 403, 404].includes(r.status));
+  err.status = r.status; throw err;
+}
+
+function b64ToBytes(b64){
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+// Accepts a WAV file (RIFF header) or raw 16-bit PCM and returns { pcm, rate }
+function toPcm(bytes, mime){
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+  if (bytes.length > 44 && tag(0) === "RIFF" && tag(8) === "WAVE") {
+    let rate = 24000, off = 12;
+    while (off + 8 <= bytes.length) {
+      const id = tag(off), size = dv.getUint32(off + 4, true);
+      if (id === "fmt ") rate = dv.getUint32(off + 12, true);
+      if (id === "data") {
+        const start = off + 8, len = Math.min(size, bytes.length - start) & ~1;
+        return { pcm: new Int16Array(bytes.slice(start, start + len).buffer), rate };
+      }
+      off += 8 + size + (size & 1);
+    }
+  }
+  const rate = parseInt((mime || "").match(/rate=(\d+)/)?.[1] || "24000", 10);
+  return { pcm: new Int16Array(bytes.slice(0, bytes.length & ~1).buffer), rate };
+}
+function findAudio(node){            // walks the response for the first { type: "audio", data: "<base64>" }
+  if (!node || typeof node !== "object") return null;
+  if (typeof node.data === "string" && node.data.length > 100 && (node.type === "audio" || /audio/i.test(node.mime_type || node.mimeType || "")))
+    return node;
+  for (const v of Object.values(node)) { const hit = findAudio(v); if (hit) return hit; }
+  return null;
+}
+
+// Gemini 3.8+ : Interactions API, transcript only + speech_metadata style
+async function synthGeminiVerbatim(chunk, o){
+  const j = await gemPost(`${GEM_API}/interactions`, {
+    model: cfg().gemModel,
+    input: [{ type: "user_input", content: [{ type: "text", text: chunk.text,
+              annotations: [{ type: "speech_metadata", style: gemStyle(chunk, o) }] }] }],
+    response_format: { type: "audio" },
+    generation_config: { speech_config: [{ voice: o.gemVoice }] } });
+  const a = findAudio(j);
+  if (!a) throw new ApiError("Gemini returned no audio for part of the text.", false);
+  return toPcm(b64ToBytes(a.data), a.mime_type || a.mimeType);
+}
+
+// Older Gemini TTS models (3.1 preview, 2.5): director's notes + clearly marked transcript
+async function synthGeminiLegacy(chunk, o){
+  const prompt = `### DIRECTOR'S NOTES\nStyle: ${gemStyle(chunk, o)}.\nRead only the transcript below, exactly as written.\n\n#### TRANSCRIPT\n${chunk.text}`;
+  const j = await gemPost(`${GEM_API}/models/${encodeURIComponent(cfg().gemModel)}:generateContent`, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { responseModalities: ["AUDIO"],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: o.gemVoice } } } } });
   const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData?.data);
   if (!part) throw new ApiError("Gemini returned no audio for part of the text" +
                                 (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : "") + ".", false);
-  const bin = atob(part.inlineData.data), bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const rate = parseInt((part.inlineData.mimeType || "").match(/rate=(\d+)/)?.[1] || "24000", 10);
-  return { pcm: new Int16Array(bytes.buffer, 0, bytes.length >> 1), rate };
+  return toPcm(b64ToBytes(part.inlineData.data), part.inlineData.mimeType);
+}
+
+async function synthGemini(chunk, o){
+  if (!cfg().gemKey) throw new ApiError("Add your Gemini API key in Settings (free from aistudio.google.com/apikey).", true);
+  if (!isVerbatimGemini(cfg().gemModel)) return synthGeminiLegacy(chunk, o);
+  try { return await synthGeminiVerbatim(chunk, o); }
+  catch (e) {
+    if (e.status === 404) return synthGeminiLegacy(chunk, o);   // endpoint not offered for this key/model
+    throw e;
+  }
 }
 
 // Gemini returns raw PCM: join the parts, then encode one MP3 (falls back to WAV if the encoder can't load)
