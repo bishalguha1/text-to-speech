@@ -546,16 +546,18 @@ async function generate(){
   const url = URL.createObjectURL(blob);
   const name = "tts_" + new Date().toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-") + "." + ext;
   showMsg(`Done in ${((Date.now() - t0) / 1000).toFixed(1)}s.`);
-  play(url, name, `${chunks.length} part(s) joined · ${(blob.size / 1048576).toFixed(1)} MB` + (ext === "wav" ? " · WAV" : ""));
+  play(url, name, `${chunks.length} part(s) joined · ${(blob.size / 1048576).toFixed(1)} MB` + (ext === "wav" ? " · WAV" : ""), false);
   addHistory(url, name, text);
 }
 
 /* ---------------- UI ---------------- */
-function play(url, name, info){
+// autoplay = false: the audio is loaded into the player and waits for a click on ▶.
+function play(url, name, info, autoplay = true){
   $("player").src = url; $("dl").href = url; $("dl").download = name;
   $("resultInfo").textContent = info || name;
   $("dl").textContent = "Download " + (name.endsWith(".wav") ? "WAV" : "MP3");
-  $("result").classList.remove("hide"); $("player").play().catch(() => {});
+  $("result").classList.remove("hide");
+  if (autoplay) $("player").play().catch(() => {});
 }
 function addHistory(url, name, text){
   const li = document.createElement("li");
