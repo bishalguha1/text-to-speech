@@ -248,7 +248,6 @@ async function poll(){
   $("dl").href = j.file + "?dl=1";
   $("resultInfo").textContent = `${j.info.chunks} part(s) joined · saved as ${j.file.split("/").pop()}`;
   $("result").classList.remove("hide");
-  $("player").play().catch(()=>{});
   loadHistory();
 }
 async function cancelJob(){ if (jobId) await fetch(`/api/jobs/${jobId}/cancel`, {method:"POST"}); showMsg("Cancelling…"); }
